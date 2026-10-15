@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+dist/
+build/
+*.vhdx
+*.qcow2
+.win2prox/

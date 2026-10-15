@@ -1,0 +1,8 @@
+# Win2Prox - P2V en caliente Windows -> Proxmox (qcow2)
+# Dependencias runtime Windows
+requests>=2.31
+paramiko>=3.4
+psutil>=5.9
+customtkinter>=5.2
+darkdetect>=0.8
+pillow>=10.0
