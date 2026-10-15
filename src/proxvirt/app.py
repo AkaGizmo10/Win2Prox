@@ -191,6 +191,7 @@ class App(ctk.CTk):
             pass
 
     def set_progress(self, done: int, total: int):
+        self._indet_on = False
         try:
             try:
                 self.prog.configure(mode="determinate")
@@ -208,6 +209,51 @@ class App(ctk.CTk):
         except Exception:
             pass
 
+    def _fmt_eta(self, sec: float) -> str:
+        sec = max(0, int(sec))
+        if sec < 90:
+            return f"{sec} s"
+        m = sec // 60
+        if m < 90:
+            return f"{m} min"
+        return f"{m // 60} h {m % 60:02d} min"
+
+    def _indet_start(self):
+        """Barra indeterminada LENTA (ida y vuelta suave, sin parpadeo)."""
+        try:
+            self.prog.stop()
+        except Exception:
+            pass
+        self._indet_on = True
+        self._indet_pos = 0.0
+        self._indet_dir = 1
+        self._indet_tick()
+
+    def _indet_tick(self):
+        if not getattr(self, "_indet_on", False):
+            return
+        try:
+            self.prog.configure(mode="determinate")
+            self.prog.set(self._indet_pos)
+        except Exception:
+            return
+        self._indet_pos += 0.025 * self._indet_dir
+        if self._indet_pos >= 1.0:
+            self._indet_pos, self._indet_dir = 1.0, -1
+        elif self._indet_pos <= 0.0:
+            self._indet_pos, self._indet_dir = 0.0, 1
+        try:
+            self.after(140, self._indet_tick)
+        except Exception:
+            pass
+
+    def _indet_stop(self):
+        self._indet_on = False
+        try:
+            self.prog.stop()
+        except Exception:
+            pass
+
     def make_progress(self, tag: str):
         state = {"last_pct": -1, "t0": time.time(), "last_t": time.time()}
 
@@ -218,7 +264,9 @@ class App(ctk.CTk):
             if pct >= state["last_pct"] + 5 or pct >= 100 or now - state["last_t"] > 30:
                 el = max(now - state["t0"], 0.1)
                 mb_s = (done / 1024**2) / el
-                self.log(f"{tag}: {done/1024**3:.2f}/{total/1024**3:.2f} GiB ({pct}%) a {mb_s:.0f} MiB/s")
+                eta = el / max(done, 1) * max(total - done, 0)
+                self.log(f"{tag}: {done/1024**3:.2f}/{total/1024**3:.2f} GiB ({pct}%) "
+                         f"a {mb_s:.0f} MiB/s · ETA {self._fmt_eta(eta)}")
                 state["last_pct"] = pct
                 state["last_t"] = now
         return _cb
@@ -228,7 +276,7 @@ class App(ctk.CTk):
         self.log(f">> Iniciando {fname} ...")
         self.set_status(f"Trabajando: {fname} ...")
         try:
-            self.after(0, lambda: (self.prog.configure(mode="indeterminate"), self.prog.start()))
+            self.after(0, self._indet_start)
         except Exception:
             pass
 
@@ -238,11 +286,11 @@ class App(ctk.CTk):
                 if ok_msg:
                     self.log(ok_msg)
                 self.set_status("Listo.")
-                self.after(0, lambda: (self.prog.stop(), self.prog.configure(mode="determinate"), self.prog.set(1.0)))
+                self.after(0, lambda: (self._indet_stop(), self.prog.configure(mode="determinate"), self.prog.set(1.0)))
             except Exception as e:  # noqa: BLE001
                 self.log(f"ERROR: {e}")
                 self.set_status("Error — mira el registro.")
-                self.after(0, lambda: (self.prog.stop(), self.prog.configure(mode="determinate"), self.prog.set(0.0)))
+                self.after(0, lambda: (self._indet_stop(), self.prog.configure(mode="determinate"), self.prog.set(0.0)))
                 try:
                     self.after(0, lambda: messagebox.showerror("Win2Prox", str(e)))
                 except Exception:
@@ -575,7 +623,13 @@ class App(ctk.CTk):
         self.e_sockets = self._f3entry(scroll, "Procesadores", 6, 0, "1")
         self.e_cores = self._f3entry(scroll, "Núcleos por procesador", 6, 2, "2")
         self.e_ram = self._f3entry(scroll, "Memoria (MB)", 7, 0, "4096")
-        ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=7, column=2, sticky="w", padx=(18, 8), pady=5)
+        ctk.CTkLabel(scroll, text="Tipo de CPU", font=BODY).grid(row=7, column=2, sticky="w", padx=(18, 8), pady=5)
+        self.cb_cpu = ctk.CTkComboBox(scroll, values=["host", "x86-64-v2-AES", "x86-64-v2",
+                                                      "x86-64-v3", "kvm64", "qemu64", "max"],
+                                      width=170, font=BODY)
+        _readonly(self.cb_cpu)
+        self.cb_cpu.set("host")
+        self.cb_cpu.grid(row=7, column=3, sticky="w", padx=8, pady=5)
         # Etiquetas idénticas a Proxmox (Crear VM -> SO -> Microsoft Windows).
         self.OS_MAP = {
             "11/2022/2025": "win11",
@@ -586,11 +640,12 @@ class App(ctk.CTk):
             "XP/2003": "wxp",
             "2000": "w2k",
         }
+        ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=11, column=2, sticky="w", padx=(18, 8), pady=5)
         self.cb_os = ctk.CTkComboBox(scroll, values=list(self.OS_MAP), width=170, font=BODY,
                                      command=self._on_os_change)
         _readonly(self.cb_os)
         self.cb_os.set("11/2022/2025")
-        self.cb_os.grid(row=7, column=3, sticky="w", padx=8, pady=5)
+        self.cb_os.grid(row=11, column=3, sticky="w", padx=8, pady=5)
         ctk.CTkLabel(scroll, text="Arranque", font=BODY).grid(row=8, column=0, sticky="w", padx=(18, 8), pady=5)
         self.cb_bios = ctk.CTkComboBox(scroll, values=["ovmf", "seabios"], width=140, font=BODY)
         _readonly(self.cb_bios)
@@ -616,13 +671,6 @@ class App(ctk.CTk):
         self.cb_srcdisk = ctk.CTkComboBox(scroll, values=["(escanea discos en paso 1)"], width=300, font=BODY)
         _readonly(self.cb_srcdisk)
         self.cb_srcdisk.grid(row=11, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Tipo de CPU", font=BODY).grid(row=11, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.cb_cpu = ctk.CTkComboBox(scroll, values=["host", "x86-64-v2-AES", "x86-64-v2",
-                                                      "x86-64-v3", "kvm64", "qemu64", "max"],
-                                      width=170, font=BODY)
-        _readonly(self.cb_cpu)
-        self.cb_cpu.set("host")
-        self.cb_cpu.grid(row=11, column=3, sticky="w", padx=8, pady=5)
         ctk.CTkLabel(scroll, text="Fichero (solo modo clásico)", font=BODY).grid(row=12, column=0, sticky="w", padx=(18, 8), pady=5)
         rowq = ctk.CTkFrame(scroll, fg_color="transparent")
         rowq.grid(row=12, column=1, columnspan=3, sticky="ew", padx=8, pady=5)

@@ -76,6 +76,16 @@ def _recv_cmd(tmp_path: str, total: int) -> str:
             f"exec(base64.b64decode('{blob}').decode())\" {tmp_path} {int(total)}")
 
 
+def _fmt_eta(sec: float) -> str:
+    sec = max(0, int(sec))
+    if sec < 90:
+        return f"{sec} s"
+    m = sec // 60
+    if m < 90:
+        return f"{m} min"
+    return f"{m // 60} h {m % 60:02d} min"
+
+
 def _sendall(chan, buf: bytes) -> None:
     mv = memoryview(buf)
     while mv:
@@ -386,8 +396,11 @@ def sshsend_migrate(
                 if now - last_log > 30:
                     last_log = now
                     el = max(now - t0, 1)
+                    rate = pdone / el
+                    eta = (ptotal - pdone) / rate if rate > 0 else 0
                     L(f"  ... leído {pdone/1024**3:.1f}/{ptotal/1024**3:.1f} GiB "
-                       f"({sent/1024**3:.1f} enviados) a {sent/1024**2/el:.0f} MiB/s")
+                       f"({sent/1024**3:.1f} enviados) a {sent/1024**2/el:.0f} MiB/s · "
+                       f"ETA {_fmt_eta(eta)}")
             # FIN (+ bytes enviados para verificación)
             _sendall(chan, HDR.pack(sent, ENDMAGIC))
             try:
@@ -450,9 +463,45 @@ def sshsend_migrate(
             else:
                 cmd2 = f"qm importdisk {vmid} {remote_tmp} {storage} --format qcow2"
             L(f"En Proxmox: {cmd2[:160]}")
+            # Conversión con seguimiento: qemu-img -p da % por stderr (se parsea
+            # en vivo para barra + ETA); qm importdisk no informa (solo tiempo).
             _, so2, se2 = client.exec_command(cmd2, timeout=12 * 3600)
-            out2 = so2.read().decode(errors="replace")
-            err2 = se2.read().decode(errors="replace")
+            out_acc, err_acc = [], []
+            t2, last2, pct_cur = time.time(), 0.0, 0.0
+            while not so2.channel.exit_status_ready():
+                time.sleep(5)
+                try:
+                    while so2.channel.recv_ready():
+                        out_acc.append(so2.channel.recv(32768))
+                    while se2.channel.recv_stderr_ready():
+                        ch = se2.channel.recv_stderr(65536)
+                        err_acc.append(ch)
+                        for m in re.finditer(r"\(\s*(\d+(?:\.\d+)?)\s*/\s*100\s*%",
+                                             ch.decode(errors="replace")):
+                            pct_cur = max(pct_cur, float(m.group(1)))
+                except Exception:
+                    pass
+                el2 = time.time() - t2
+                if pct_cur > 0:
+                    done2 = pct_cur / 100 * total
+                    if progress:
+                        try:
+                            progress(done2, total)
+                        except Exception:
+                            pass
+                    if el2 - last2 > 60:
+                        last2 = el2
+                        rate2 = done2 / max(el2, 1)
+                        eta2 = (total - done2) / rate2 if rate2 > 0 else 0
+                        L(f"  convirtiendo a qcow2: {pct_cur:.0f}% "
+                          f"({done2/1024**3:.1f}/{total/1024**3:.1f} GiB) ETA {_fmt_eta(eta2)}")
+                elif el2 - last2 > 120:
+                    last2 = el2
+                    L(f"  convirtiendo a qcow2... ({el2/60:.0f} min; qm importdisk no da %)")
+            out2 = b"".join(out_acc) + so2.read()
+            out2 = out2.decode(errors="replace")
+            err2 = b"".join(err_acc) + se2.read()
+            err2 = err2.decode(errors="replace")
             if so2.channel.recv_exit_status() != 0:
                 raise RuntimeError(f"Import/convert falló: {(err2 or out2)[-600:]}")
             if local_file is None and storage_is_file and storage_path:
