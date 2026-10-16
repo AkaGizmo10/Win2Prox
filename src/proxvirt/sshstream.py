@@ -33,6 +33,7 @@ from .sshutil import ssh_connect
 from .winutil import run_hidden
 
 REC = 1024 * 1024
+TAIL_PAD = 8 * 1024 * 1024  # EOF tolerado solo en los últimos 8 MB (= ceros)
 ENDMAGIC = 0xFFFFFFFF
 HDR = struct.Struct(">QI")
 
@@ -193,14 +194,25 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
     live = open(live_path, "rb")
     sh = {pn: open(s["device"], "rb") for pn, s in shadows.items()}
     try:
-        def _chunks(fh, base: int, size: int, tag: str, dev_off: int = 0):
-            off, left, got, vacios = 0, size, 0, 0
+        def _chunks(fh, base: int, size: int, tag: str, dev_off: int = 0,
+                      pad_end: int | None = None):
+            # pad_end: offset de device a partir del cual un EOF persistente se
+            # emite como hueco (ceros) en vez de abortar. Solo para la cola de
+            # la partición: la sombra a veces sirve unos KB menos que el fs.
+            # Un EOF antes = aborta (posible sombra caída a mitad).
+            off, left, got, vacios, padded = 0, size, 0, 0, False
             while left > 0:
                 buf = fh.read(min(REC, left))
                 if not buf:
-                    # VSS puede devolver vacío transitorio: re-seek + reintento.
                     vacios += 1
                     if vacios > 3:
+                        if pad_end is not None and dev_off + off >= pad_end:
+                            log(f"    {tag}: cola no servida por la sombra "
+                                f"({left} bytes finales como ceros).")
+                            yield (base + off, left, None, 0)
+                            padded = True
+                            left = 0
+                            break
                         break
                     try:
                         fh.seek(dev_off + off)
@@ -213,7 +225,7 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
                 yield (base + off, len(buf), None if _is_zero(buf) else buf, len(buf))
                 off += len(buf)
                 left -= len(buf)
-            if got < size * 0.99:
+            if not padded and got < size * 0.99:
                 raise RuntimeError(f"{tag}: devolvió {got} de {size} bytes "
                                    f"(corte en offset {base + off}). ¿Sombra VSS "
                                    f"eliminada a mitad? Ver `vssadmin list shadows`. Abortado.")
@@ -225,6 +237,7 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
             if p.number in sh:
                 fh = sh[p.number]
                 ranges = bmap.get(p.number)
+                pad = max(0, p.size - TAIL_PAD)
                 if ranges is not None:
                     log(f"  Part{p.number} desde Shadow por bitmap "
                         f"({p.size/1024**3:.2f} GiB nominal) ...")
@@ -236,14 +249,14 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
                         if ro > pos:
                             yield (p.offset + pos, ro - pos, None, 0)
                         fh.seek(ro)
-                        yield from _chunks(fh, p.offset + ro, rn, f"Shadow Part{p.number}", ro)
+                        yield from _chunks(fh, p.offset + ro, rn, f"Shadow Part{p.number}", ro, pad)
                         pos = ro + rn
                     if pos < p.size:
                         yield (p.offset + pos, p.size - pos, None, 0)
                     continue
                 log(f"  Part{p.number} desde Shadow ({p.size/1024**3:.2f} GiB) ...")
                 fh.seek(0)
-                yield from _chunks(fh, p.offset, p.size, f"Shadow Part{p.number}", 0)
+                yield from _chunks(fh, p.offset, p.size, f"Shadow Part{p.number}", 0, pad)
             elif live_copy_ok(p):
                 log(f"  Part{p.number} desde live ({p.size/1024**2:.0f} MiB) ...")
                 live.seek(p.offset)

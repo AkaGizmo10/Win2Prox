@@ -367,6 +367,14 @@ def _bitmap_of(path: str, L, gap_merge: int) -> list[tuple[int, int]]:
                     else:
                         raise RuntimeError("BITMAP no terminó (guarda)")
                     ranges = _parse_bitmap(chunks, cluster, gap_merge)
+                    fsb = total_clusters * cluster
+                    clipped = [(ro, min(rn, fsb - ro)) for (ro, rn) in ranges
+                               if rn > 0 and ro < fsb]
+                    if len(clipped) != len(ranges):
+                        L(f"  bitmap: recortada cola fantasma "
+                          f"({sum(n for _, n in ranges)/1024**2:.1f} -> "
+                          f"{sum(n for _, n in clipped)/1024**2:.1f} MiB usados).")
+                    ranges = clipped
                     if cfg_name != "lcn":
                         L(f"  bitmap funcionó con variante {cfg_name}.")
                     break
