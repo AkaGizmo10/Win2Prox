@@ -4,12 +4,12 @@
 
 1. **Antes de compilar, comprobar si la app está abierta:**
    `Get-Process Win2Prox, ProxVirt -ErrorAction SilentlyContinue`
-2. **Si está CERRADA (caso habitual): compilar DIRECTO a `dist\`:**
+2. **Si está ABIERTA: NO compilar todavía. Pedir al usuario que la cierre**
+   y esperar confirmación. Compilar a staging con la app abierta es trabajo
+   perdido (luego hay que unificar igual).
+3. **Si está CERRADA (caso habitual): compilar DIRECTO a `dist\`:**
    `pyinstaller ... --distpath dist --workpath build ...`
    Sin staging ni unificado posterior. Al terminar, listar `dist\`.
-3. **Si está ABIERTA: staging en `dist_new` / `build_new`** (compilar ahí
-   evita dejar un exe corrupto a medias en `dist\` si Windows bloquea el
-   fichero). Pedir al usuario que cierre la app y unificar después.
 4. **PROHIBIDO encadenar copia o limpieza en el mismo comando del build.**
    Nada de `Copy-Item ...; Remove-Item dist_new` seguido: si la copia falla
    (exe bloqueado), la limpieza **borra el build nuevo** y hay que
@@ -20,7 +20,8 @@
    c) solo si (b) sale COPY-OK: borrar `build_new, dist_new` y el exe viejo
       si hubo renombre, y listar `dist\` para confirmar **versión única**.
 5. El exe lleva siempre: `--onefile --windowed --uac-admin`,
-   `--icon assets\logo.ico`, `--add-data "assets;assets"`.
+   `--icon assets\logo.ico`, `--add-data "assets;assets"`,
+   `--version-file version_info.txt`.
    Tras cambiar el `.ico`, el usuario debe desanclar/re-anclar la barra
    (Windows cachea iconos).
 

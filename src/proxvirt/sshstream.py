@@ -318,6 +318,8 @@ def sshsend_migrate(
     scsi_controller: str = "sata0",
     log: Callable[[str], None] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    progress_conv: Callable[[int, int], None] | None = None,
+    set_boot: bool = True,
 ) -> str:
     def L(m: str):
         if log:
@@ -484,20 +486,16 @@ def sshsend_migrate(
                 el2 = time.time() - t2
                 if pct_cur > 0:
                     done2 = pct_cur / 100 * total
-                    if progress:
+                    pc = progress_conv or progress
+                    if pc:
                         try:
-                            progress(done2, total)
+                            pc(done2, total)
                         except Exception:
                             pass
                     if el2 - last2 > 60:
                         last2 = el2
-                        rate2 = done2 / max(el2, 1)
-                        eta2 = (total - done2) / rate2 if rate2 > 0 else 0
                         L(f"  convirtiendo a qcow2: {pct_cur:.0f}% "
-                          f"({done2/1024**3:.1f}/{total/1024**3:.1f} GiB) ETA {_fmt_eta(eta2)}")
-                elif el2 - last2 > 120:
-                    last2 = el2
-                    L(f"  convirtiendo a qcow2... ({el2/60:.0f} min; qm importdisk no da %)")
+                          f"({done2/1024**3:.1f}/{total/1024**3:.1f} GiB)")
             out2 = b"".join(out_acc) + so2.read()
             out2 = out2.decode(errors="replace")
             err2 = b"".join(err_acc) + se2.read()
@@ -527,10 +525,11 @@ def sshsend_migrate(
             so4.read()
             if so4.channel.recv_exit_status() != 0:
                 raise RuntimeError(f"qm set falló: {se4.read().decode(errors='replace')[:500]}")
-            try:
-                client.exec_command(f"qm set {vmid} --boot order={scsi_controller}\\;net0")
-            except Exception:
-                pass
+            if set_boot:
+                try:
+                    client.exec_command(f"qm set {vmid} --boot order={scsi_controller}\\;net0")
+                except Exception:
+                    pass
             L(f"Directo SSH completado: {volid} -> {scsi_controller}.")
             return volid
         finally:

@@ -149,6 +149,8 @@ class App(ctk.CTk):
                 f.tkraise()
         for i, b in enumerate(self.nav_btns):
             b.configure(fg_color=("gray80", "gray20") if i == n else "transparent")
+        if n == 2:
+            self._refresh_src_label()
 
     # ================= log / progreso =================
     def log(self, msg: str):
@@ -254,7 +256,7 @@ class App(ctk.CTk):
         except Exception:
             pass
 
-    def make_progress(self, tag: str):
+    def make_progress(self, tag: str, with_eta: bool = True):
         state = {"last_pct": -1, "t0": time.time(), "last_t": time.time()}
 
         def _cb(done: int, total: int):
@@ -263,10 +265,13 @@ class App(ctk.CTk):
             now = time.time()
             if pct >= state["last_pct"] + 5 or pct >= 100 or now - state["last_t"] > 30:
                 el = max(now - state["t0"], 0.1)
-                mb_s = (done / 1024**2) / el
-                eta = el / max(done, 1) * max(total - done, 0)
-                self.log(f"{tag}: {done/1024**3:.2f}/{total/1024**3:.2f} GiB ({pct}%) "
-                         f"a {mb_s:.0f} MiB/s · ETA {self._fmt_eta(eta)}")
+                if with_eta:
+                    mb_s = (done / 1024**2) / el
+                    eta = el / max(done, 1) * max(total - done, 0)
+                    self.log(f"{tag}: {done/1024**3:.2f}/{total/1024**3:.2f} GiB ({pct}%) "
+                             f"a {mb_s:.0f} MiB/s · ETA {self._fmt_eta(eta)}")
+                else:
+                    self.log(f"{tag}: {done/1024**3:.2f}/{total/1024**3:.2f} GiB ({pct}%)")
                 state["last_pct"] = pct
                 state["last_t"] = now
         return _cb
@@ -339,11 +344,11 @@ class App(ctk.CTk):
 
     # ================= Paso 1 =================
     def _build_f1(self):
-        self._card_title(self.f1, "①  Disco de este PC",
+        self._card_title(self.f1, "①  Discos de este PC",
                          "Qué hacer aquí:\n"
                          "1.º Pulsa «Escanear discos».\n"
-                         "2.º Elige en la lista el disco que quieres copiar a Proxmox.\n"
-                         "3.º Elige dónde guardar y pulsa «Exportar».\n"
+                         "2.º Marca los discos a llevar a Proxmox (el primero marcado es el que arranca).\n"
+                         "3.º Usa ▲▼ para ordenar. El botón «Exportar» solo usa el primero (modo fichero).\n"
                          "(Este fichero solo hace falta si en el paso 3 desactivas el envío directo.)")
         bar = ctk.CTkFrame(self.f1, fg_color="transparent")
         bar.pack(fill="x", padx=6, pady=4)
@@ -356,10 +361,12 @@ class App(ctk.CTk):
         grid = ctk.CTkFrame(self.f1, fg_color="transparent")
         grid.pack(fill="x", padx=6, pady=6)
         grid.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(grid, text="Disco a copiar", font=BODY).grid(row=0, column=0, sticky="w", padx=(18, 8), pady=6)
-        self.cb_disk = ctk.CTkComboBox(grid, values=["(pulsa Escanear discos)"], width=480, font=BODY)
-        _readonly(self.cb_disk)
-        self.cb_disk.grid(row=0, column=1, sticky="ew", padx=8, pady=6)
+        ctk.CTkLabel(grid, text="Discos a llevar", font=BODY).grid(row=0, column=0, sticky="nw", padx=(18, 8), pady=6)
+        self.disk_list = ctk.CTkScrollableFrame(grid, height=120, fg_color="transparent")
+        self.disk_list.grid(row=0, column=1, sticky="ew", padx=8, pady=6)
+        self._disk_rows: list[dict] = []
+        ctk.CTkLabel(self.disk_list, text="(pulsa Escanear discos)", font=BODY,
+                     text_color="gray60").pack(anchor="w", padx=4, pady=4)
         ctk.CTkLabel(grid, text="Guardar como", font=BODY).grid(row=1, column=0, sticky="w", padx=(18, 8), pady=6)
         rowf = ctk.CTkFrame(grid, fg_color="transparent")
         rowf.grid(row=1, column=1, sticky="ew", padx=8, pady=6)
@@ -383,10 +390,27 @@ class App(ctk.CTk):
             self.ent_qcow2.insert(0, p)
 
     def _disk_number(self) -> int:
+        sel = self.selected_disks()
+        return sel[0] if sel else 0
+
+    def selected_disks(self) -> list[int]:
+        """Números de disco marcados, en el orden de la lista (1º = arranque)."""
+        return [r["num"] for r in getattr(self, "_disk_rows", []) if r["var"].get()]
+
+    def _move_disk(self, entry: dict, delta: int):
+        rows = self._disk_rows
         try:
-            return self._disk_map.get(self.cb_disk.get().strip(), int(self.cb_disk.get().strip()))
-        except Exception:
-            return 0
+            idx = rows.index(entry)
+        except ValueError:
+            return
+        j = idx + delta
+        if 0 <= j < len(rows):
+            rows[idx], rows[j] = rows[j], rows[idx]
+            for r in rows:
+                r["frame"].pack_forget()
+            for r in rows:
+                r["frame"].pack(fill="x", padx=2, pady=1)
+            self._refresh_src_label()
 
     def do_scan(self):
         disks = list_disks()
@@ -407,23 +431,39 @@ class App(ctk.CTk):
             raise RuntimeError("Get-Disk no devolvió discos. Ejecuta como Administrador.")
         self.log(f"{len(disks)} disco(s) detectados. Volúmenes: {len(vols)}.")
 
-    def _fill_disks(self, disks):
-        self._disk_map = {}
-        labels = []
-        for d in disks:
-            lbl = f"Disk {d.number} · {d.friendly} · {d.size_bytes/1024**3:.0f} GB [{d.partition_style}]"
-            labels.append(lbl)
-            self._disk_map[lbl] = d.number
-            self.log(f"  {lbl}")
-        self.cb_disk.configure(values=labels or ["(sin discos)"])
-        if labels:
-            self.cb_disk.set(labels[0])
+    def _refresh_src_label(self):
         try:
-            self.cb_srcdisk.configure(values=labels or ["(sin discos)"])
-            if labels:
-                self.cb_srcdisk.set(labels[0])
+            sel = self.selected_disks()
+            inv = {v: k for k, v in (self._disk_map or {}).items()}
+            txt = " + ".join(inv.get(n, f"Disk {n}") for n in sel) or "(marca discos en paso 1)"
+            self.lbl_srcdisks.configure(text=txt)
         except Exception:
             pass
+
+    def _fill_disks(self, disks):
+        self._disk_map = {}
+        for w in list(self.disk_list.winfo_children()):
+            w.destroy()
+        self._disk_rows = []
+        for i, d in enumerate(disks):
+            lbl = f"Disk {d.number} · {d.friendly} · {d.size_bytes/1024**3:.0f} GB [{d.partition_style}]"
+            self._disk_map[lbl] = d.number
+            self.log(f"  {lbl}")
+            row = ctk.CTkFrame(self.disk_list, fg_color="transparent")
+            row.pack(fill="x", padx=2, pady=1)
+            var = tk.BooleanVar(value=(i == 0))
+            ctk.CTkCheckBox(row, text=lbl, variable=var, font=BODY,
+                            command=self._refresh_src_label).pack(side="left", fill="x", expand=True)
+            entry = {"var": var, "num": d.number, "frame": row}
+            ctk.CTkButton(row, text="▲", width=34, fg_color="gray30",
+                          command=lambda e=entry: self._move_disk(e, -1)).pack(side="left", padx=2)
+            ctk.CTkButton(row, text="▼", width=34, fg_color="gray30",
+                          command=lambda e=entry: self._move_disk(e, +1)).pack(side="left", padx=2)
+            self._disk_rows.append(entry)
+        if not disks:
+            ctk.CTkLabel(self.disk_list, text="(sin discos)", font=BODY,
+                         text_color="gray60").pack(anchor="w", padx=4, pady=4)
+        self._refresh_src_label()
 
     def do_capture(self):
         disk_n = self._disk_number()
@@ -583,6 +623,7 @@ class App(ctk.CTk):
         self._card_title(self.f3, "③  Crear la máquina y copiar el disco",
                          "Qué hacer aquí:\n"
                          "1.º Elige dónde se creará la máquina, su nombre y su potencia (CPU y memoria).\n"
+                         "   Los discos a copiar se marcan en el paso 1 (el primero arranca).\n"
                          "2.º Elige el modo: directo rápido (recomendado) o fichero si ya exportaste en el paso 1.\n"
                          "3.º Pulsa «Crear y copiar» y espera a que termine.")
         scroll = ctk.CTkScrollableFrame(self.f3, fg_color="transparent", height=380)
@@ -640,12 +681,10 @@ class App(ctk.CTk):
             "XP/2003": "wxp",
             "2000": "w2k",
         }
-        ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=11, column=2, sticky="w", padx=(18, 8), pady=5)
         self.cb_os = ctk.CTkComboBox(scroll, values=list(self.OS_MAP), width=170, font=BODY,
                                      command=self._on_os_change)
         _readonly(self.cb_os)
         self.cb_os.set("11/2022/2025")
-        self.cb_os.grid(row=11, column=3, sticky="w", padx=8, pady=5)
         ctk.CTkLabel(scroll, text="Arranque", font=BODY).grid(row=8, column=0, sticky="w", padx=(18, 8), pady=5)
         self.cb_bios = ctk.CTkComboBox(scroll, values=["ovmf", "seabios"], width=140, font=BODY)
         _readonly(self.cb_bios)
@@ -656,34 +695,38 @@ class App(ctk.CTk):
         _readonly(self.cb_machine)
         self.cb_machine.set("q35")
         self.cb_machine.grid(row=8, column=3, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Red", font=BODY).grid(row=9, column=0, sticky="w", padx=(18, 8), pady=5)
+        ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=9, column=0, sticky="w", padx=(18, 8), pady=5)
+        self.cb_os.grid(row=9, column=1, sticky="w", padx=8, pady=5)
+        ctk.CTkLabel(scroll, text="Como en Proxmox: 11/2022/2025 necesita TPM y EFI.",
+                     font=HINT, text_color="gray65").grid(row=9, column=2, columnspan=2, sticky="w", padx=8, pady=5)
+        ctk.CTkLabel(scroll, text="Red", font=BODY).grid(row=10, column=0, sticky="w", padx=(18, 8), pady=5)
         self.cb_net = ctk.CTkComboBox(scroll, values=["virtio", "e1000"], width=140, font=BODY)
         _readonly(self.cb_net)
         self.cb_net.set("virtio")
-        self.cb_net.grid(row=9, column=1, sticky="w", padx=8, pady=5)
+        self.cb_net.grid(row=10, column=1, sticky="w", padx=8, pady=5)
         self.var_tpm = tk.BooleanVar(value=True)
-        ctk.CTkCheckBox(scroll, text="Seguridad TPM (lo piden 11/2022/2025)", variable=self.var_tpm).grid(row=9, column=2, sticky="w", padx=18, pady=5)
+        ctk.CTkCheckBox(scroll, text="Seguridad TPM (lo piden 11/2022/2025)", variable=self.var_tpm).grid(row=10, column=2, sticky="w", padx=18, pady=5)
         self.var_start = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(scroll, text="Encender al terminar", variable=self.var_start).grid(row=9, column=3, sticky="w", padx=8, pady=5)
+        ctk.CTkCheckBox(scroll, text="Encender al terminar", variable=self.var_start).grid(row=10, column=3, sticky="w", padx=8, pady=5)
 
-        ctk.CTkLabel(scroll, text="Origen del disco", font=SUBTITLE).grid(row=10, column=0, columnspan=4, sticky="w", padx=18, pady=(10, 2))
-        ctk.CTkLabel(scroll, text="Disco a copiar", font=BODY).grid(row=11, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_srcdisk = ctk.CTkComboBox(scroll, values=["(escanea discos en paso 1)"], width=300, font=BODY)
-        _readonly(self.cb_srcdisk)
-        self.cb_srcdisk.grid(row=11, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Fichero (solo modo clásico)", font=BODY).grid(row=12, column=0, sticky="w", padx=(18, 8), pady=5)
+        ctk.CTkLabel(scroll, text="Origen del disco", font=SUBTITLE).grid(row=11, column=0, columnspan=4, sticky="w", padx=18, pady=(10, 2))
+        ctk.CTkLabel(scroll, text="Disco a copiar", font=BODY).grid(row=12, column=0, sticky="w", padx=(18, 8), pady=5)
+        self.lbl_srcdisks = ctk.CTkLabel(scroll, text="(marca discos en paso 1)", font=BODY,
+                                         anchor="w", wraplength=640, justify="left")
+        self.lbl_srcdisks.grid(row=12, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
+        ctk.CTkLabel(scroll, text="Fichero (solo modo clásico)", font=BODY).grid(row=13, column=0, sticky="w", padx=(18, 8), pady=5)
         rowq = ctk.CTkFrame(scroll, fg_color="transparent")
-        rowq.grid(row=12, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
+        rowq.grid(row=13, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
         rowq.grid_columnconfigure(0, weight=1)
         self.e_localqcow2 = ctk.CTkEntry(rowq, font=BODY)
         self.e_localqcow2.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         ctk.CTkButton(rowq, text="…", width=40, command=self.pick_local_qcow2).grid(row=0, column=1)
         self.var_mode = tk.StringVar(value="ssh")
-        ctk.CTkLabel(scroll, text="Modo de copia", font=SUBTITLE).grid(row=13, column=0, columnspan=4, sticky="w", padx=18, pady=(8, 2))
+        ctk.CTkLabel(scroll, text="Modo de copia", font=SUBTITLE).grid(row=14, column=0, columnspan=4, sticky="w", padx=18, pady=(8, 2))
         ctk.CTkRadioButton(scroll, text="⚡ Directo SSH (rápido, recomendado)",
-                           variable=self.var_mode, value="ssh", font=BODY).grid(row=14, column=0, columnspan=4, sticky="w", padx=18, pady=3)
+                           variable=self.var_mode, value="ssh", font=BODY).grid(row=15, column=0, columnspan=4, sticky="w", padx=18, pady=3)
         ctk.CTkRadioButton(scroll, text="💾 Fichero local (exportar en paso 1 y subir)",
-                           variable=self.var_mode, value="file", font=BODY).grid(row=15, column=0, columnspan=4, sticky="w", padx=18, pady=(3, 8))
+                           variable=self.var_mode, value="file", font=BODY).grid(row=16, column=0, columnspan=4, sticky="w", padx=18, pady=(3, 8))
 
         btns = ctk.CTkFrame(self.f3, fg_color="transparent")
         btns.pack(fill="x", padx=18, pady=12)
@@ -782,16 +825,7 @@ class App(ctk.CTk):
                         self.e_localqcow2.insert(0, paso1)
                 except Exception:
                     pass
-            try:
-                cur = (self.cb_srcdisk.get() or "").strip()
-                if not cur or cur.startswith("("):
-                    sd = self._disk_number()
-                    for lbl, num in (self._disk_map or {}).items():
-                        if num == sd:
-                            self.cb_srcdisk.set(lbl)
-                            break
-            except Exception:
-                pass
+            self._refresh_src_label()
         self.after(0, _fill)
 
     def do_full_migrate(self):
@@ -839,6 +873,13 @@ class App(ctk.CTk):
 
         if mode not in ("ssh", "file"):
             mode = "ssh"
+        disk_ns = self.selected_disks()
+        if not disk_ns:
+            raise RuntimeError("Marca al menos un disco en el paso 1.")
+        if len(disk_ns) > 6:
+            raise RuntimeError("Máximo 6 discos (sata0..sata5). Desmarca alguno.")
+        if mode == "file" and len(disk_ns) > 1:
+            raise RuntimeError("Modo fichero admite un solo disco marcado (o usa Directo SSH).")
         if mode == "file":
             from .sshstream import sshsend_migrate
             localqcow2 = Path(self.e_localqcow2.get().strip())
@@ -853,21 +894,31 @@ class App(ctk.CTk):
                 node=node, vmid=vmid, storage=storage,
                 storage_is_file=False, storage_path="",
                 tmp_storage=tmp_storage, tmp_dir=remote_tmp_dir, scsi_controller="sata0",
-                log=self.log, progress=self.make_progress("subida qcow2"))
+                log=self.log, progress=self.make_progress("subida qcow2"),
+                progress_conv=self.make_progress("convirtiendo", with_eta=False))
         else:
             from .sshstream import sshsend_migrate
-            disk_n = self._disk_map.get(self.cb_srcdisk.get().strip(), self._disk_number())
             info = (getattr(self, "_storage_map", {}) or {}).get(storage, {})
             stype = str(info.get("type", ""))
             spath = str(info.get("path", ""))
             is_file = bool(spath) or stype in ("dir", "nfs", "cifs", "cephfs", "glusterfs")
-            self.log(f"⚡ Directo SSH disco {disk_n} (rápido, sin SFTP)...")
-            volid = sshsend_migrate(
-                disk_number=disk_n, ssh_host=self.conn.sanitized_host(), ssh_port=ssh_port,
-                ssh_user=ssh_user, ssh_password=self.conn.password, ssh_otp=self.conn.clean_ssh_otp,
-                node=node, vmid=vmid, storage=storage, storage_is_file=is_file, storage_path=spath,
-                tmp_storage=tmp_storage, tmp_dir=remote_tmp_dir, scsi_controller="sata0",
-                log=self.log, progress=self.make_progress("directo"))
+            volid = ""
+            # Uno por vez: se sube, se convierte, se borra el temporal y sigue
+            # el siguiente (el temporal nunca guarda más de un disco).
+            for i, disk_n in enumerate(disk_ns):
+                ctrl = f"sata{i}"
+                boot = " (arranque)" if i == 0 else ""
+                self.log(f"--- Disco {i+1}/{len(disk_ns)}: físico {disk_n} -> {ctrl}{boot} ---")
+                self.log(f"⚡ Directo SSH disco {disk_n} (rápido, sin SFTP)...")
+                volid = sshsend_migrate(
+                    disk_number=disk_n, ssh_host=self.conn.sanitized_host(), ssh_port=ssh_port,
+                    ssh_user=ssh_user, ssh_password=self.conn.password, ssh_otp=self.conn.clean_ssh_otp,
+                    node=node, vmid=vmid, storage=storage, storage_is_file=is_file, storage_path=spath,
+                    tmp_storage=tmp_storage, tmp_dir=remote_tmp_dir, scsi_controller=ctrl,
+                    set_boot=(i == 0),
+                    log=self.log, progress=self.make_progress(f"directo {i+1}/{len(disk_ns)}"),
+                    progress_conv=self.make_progress("convirtiendo", with_eta=False))
+                self.log(f"Disco {i+1} listo: {volid} (temporal del nodo liberado).")
         self.log(f"Disco listo: {volid}")
         self.log("Post-migración: instala VirtIO drivers + QEMU Guest Agent, revisa arranque y reactiva Windows.")
         if bool(self.var_start.get()):
