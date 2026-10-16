@@ -697,8 +697,6 @@ class App(ctk.CTk):
         self.cb_machine.grid(row=8, column=3, sticky="w", padx=8, pady=5)
         ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=9, column=0, sticky="w", padx=(18, 8), pady=5)
         self.cb_os.grid(row=9, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Como en Proxmox: 11/2022/2025 necesita TPM y EFI.",
-                     font=HINT, text_color="gray65").grid(row=9, column=2, columnspan=2, sticky="w", padx=8, pady=5)
         ctk.CTkLabel(scroll, text="Red", font=BODY).grid(row=10, column=0, sticky="w", padx=(18, 8), pady=5)
         self.cb_net = ctk.CTkComboBox(scroll, values=["virtio", "e1000"], width=140, font=BODY)
         _readonly(self.cb_net)
