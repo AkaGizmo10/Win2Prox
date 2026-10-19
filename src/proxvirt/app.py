@@ -48,6 +48,34 @@ def _readonly(cb):
         pass
 
 
+def _sort_cpu_types(cpu_types: list[str]) -> list[str]:
+    """Agrupa CPUs por categoría para facilitar la búsqueda:
+    1) host
+    2) Genéricas (x86-64-v*, max, kvm64, qemu64)
+    3) Intel (ordenadas)
+    4) AMD (ordenadas)
+    """
+    groups = {"host": [], "generic": [], "intel": [], "amd": []}
+    for name in cpu_types:
+        n = name.lower()
+        if n == "host":
+            groups["host"].append(name)
+        elif n.startswith("x86-64-v") or n in ("max", "kvm64", "qemu64"):
+            groups["generic"].append(name)
+        elif "intel" in n or n.startswith(("skylake", "broadwell", "haswell", "sandybridge",
+                                            "ivybridge", "westmere", "nehalem", "penryn",
+                                            "conroe", "core2duo", "coreduo", "pentium")):
+            groups["intel"].append(name)
+        elif "amd" in n or n.startswith(("epyc", "opteron", "athlon", "phenom")):
+            groups["amd"].append(name)
+        else:
+            groups["generic"].append(name)
+    result: list[str] = []
+    for key in ("host", "generic", "intel", "amd"):
+        result.extend(sorted(groups[key]))
+    return result
+
+
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
@@ -830,7 +858,7 @@ class App(ctk.CTk):
                 cpu_types = []
             if cpu_types:
                 cur = self.cb_cpu.get()
-                self.cb_cpu.configure(values=cpu_types)
+                self.cb_cpu.configure(values=_sort_cpu_types(cpu_types))
                 if cur in cpu_types:
                     self.cb_cpu.set(cur)
                 else:
@@ -839,7 +867,7 @@ class App(ctk.CTk):
                             self.cb_cpu.set(pref)
                             break
                     else:
-                        self.cb_cpu.set(cpu_types[0])
+                        self.cb_cpu.set(self.cb_cpu._values[0])
             fw = getattr(self, "_firmware", "UEFI")
             self.cb_bios.set("ovmf" if fw == "UEFI" else "seabios")
             if not self.e_localqcow2.get().strip():
