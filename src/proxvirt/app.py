@@ -694,8 +694,24 @@ class App(ctk.CTk):
         self.e_ram = self._f3entry(scroll, "Memoria (MB)", 7, 0, "4096")
         ctk.CTkLabel(scroll, text="Tipo de CPU", font=BODY).grid(row=7, column=2, sticky="w", padx=(18, 8), pady=5)
         import tkinter.ttk as _ttk
-        self.cb_cpu = _ttk.Combobox(scroll, values=["host"], width=24, state="readonly", height=8)
-        _ttk.Style().configure("TCombobox", padding=4)
+        _st = _ttk.Style()
+        try:
+            _st.theme_use("clam")
+        except Exception:
+            pass
+        _st.configure("Dark.TCombobox",
+                      fieldbackground="#2b2b2b", background="#2b2b2b",
+                      foreground="white", arrowcolor="white",
+                      bordercolor="#3a3a3a", lightcolor="#2b2b2b",
+                      darkcolor="#2b2b2b", padding=4)
+        _st.map("Dark.TCombobox",
+                fieldbackground=[("readonly", "#2b2b2b")],
+                foreground=[("readonly", "white")],
+                selectbackground=[("readonly", "#1f6aa5")],
+                selectforeground=[("readonly", "white")])
+        self.cb_cpu = _ttk.Combobox(scroll, values=["host"], width=24,
+                                    state="readonly", height=8,
+                                    style="Dark.TCombobox")
         self.cb_cpu.set("host")
         self.cb_cpu.grid(row=7, column=3, sticky="w", padx=8, pady=5)
         # Etiquetas idénticas a Proxmox (Crear VM -> SO -> Microsoft Windows).
