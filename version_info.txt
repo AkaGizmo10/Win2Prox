@@ -16,11 +16,11 @@ VSVersionInfo(
         StringTable(
           '040904B0',
           [
-            StringStruct('CompanyName', 'Teknoservice S.L.'),
+            StringStruct('CompanyName', 'Win2Prox'),
             StringStruct('FileDescription', 'Win2Prox - Migracion P2V Windows a Proxmox (qcow2)'),
             StringStruct('FileVersion', '0.1.0'),
             StringStruct('InternalName', 'Win2Prox'),
-            StringStruct('LegalCopyright', 'Teknoservice S.L.'),
+            StringStruct('LegalCopyright', 'Win2Prox'),
             StringStruct('OriginalFilename', 'Win2Prox.exe'),
             StringStruct('ProductName', 'Win2Prox'),
             StringStruct('ProductVersion', '0.1.0')
