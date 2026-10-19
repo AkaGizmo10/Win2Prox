@@ -665,9 +665,7 @@ class App(ctk.CTk):
         self.e_cores = self._f3entry(scroll, "Núcleos por procesador", 6, 2, "2")
         self.e_ram = self._f3entry(scroll, "Memoria (MB)", 7, 0, "4096")
         ctk.CTkLabel(scroll, text="Tipo de CPU", font=BODY).grid(row=7, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.cb_cpu = ctk.CTkComboBox(scroll, values=["host", "x86-64-v2-AES", "x86-64-v2",
-                                                      "x86-64-v3", "kvm64", "qemu64", "max"],
-                                      width=170, font=BODY)
+        self.cb_cpu = ctk.CTkComboBox(scroll, values=["host"], width=170, font=BODY)
         _readonly(self.cb_cpu)
         self.cb_cpu.set("host")
         self.cb_cpu.grid(row=7, column=3, sticky="w", padx=8, pady=5)
@@ -698,7 +696,10 @@ class App(ctk.CTk):
         ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=9, column=0, sticky="w", padx=(18, 8), pady=5)
         self.cb_os.grid(row=9, column=1, sticky="w", padx=8, pady=5)
         ctk.CTkLabel(scroll, text="Red", font=BODY).grid(row=10, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_net = ctk.CTkComboBox(scroll, values=["virtio", "e1000"], width=140, font=BODY)
+        self.cb_net = ctk.CTkComboBox(scroll,
+                                       values=["virtio", "e1000", "vmxnet3", "rtl8139",
+                                               "ne2k_pci", "i82551", "i82557b", "i82559er", "pcnet"],
+                                       width=140, font=BODY)
         _readonly(self.cb_net)
         self.cb_net.set("virtio")
         self.cb_net.grid(row=10, column=1, sticky="w", padx=8, pady=5)
@@ -712,19 +713,28 @@ class App(ctk.CTk):
         self.lbl_srcdisks = ctk.CTkLabel(scroll, text="(marca discos en paso 1)", font=BODY,
                                          anchor="w", wraplength=640, justify="left")
         self.lbl_srcdisks.grid(row=12, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Fichero (solo modo clásico)", font=BODY).grid(row=13, column=0, sticky="w", padx=(18, 8), pady=5)
+        ctk.CTkLabel(scroll, text="Controladora disco", font=BODY).grid(row=13, column=0, sticky="w", padx=(18, 8), pady=5)
+        self.cb_scsihw = ctk.CTkComboBox(scroll,
+                                          values=["lsi", "lsi53c810", "virtio-scsi-pci",
+                                                  "virtio-scsi-single", "megasas", "pvscsi",
+                                                  "sata", "ide"],
+                                          width=170, font=BODY)
+        _readonly(self.cb_scsihw)
+        self.cb_scsihw.set("lsi")
+        self.cb_scsihw.grid(row=13, column=1, sticky="w", padx=8, pady=5)
+        ctk.CTkLabel(scroll, text="Fichero (solo modo clásico)", font=BODY).grid(row=14, column=0, sticky="w", padx=(18, 8), pady=5)
         rowq = ctk.CTkFrame(scroll, fg_color="transparent")
-        rowq.grid(row=13, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
+        rowq.grid(row=14, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
         rowq.grid_columnconfigure(0, weight=1)
         self.e_localqcow2 = ctk.CTkEntry(rowq, font=BODY)
         self.e_localqcow2.grid(row=0, column=0, sticky="ew", padx=(0, 8))
         ctk.CTkButton(rowq, text="…", width=40, command=self.pick_local_qcow2).grid(row=0, column=1)
         self.var_mode = tk.StringVar(value="ssh")
-        ctk.CTkLabel(scroll, text="Modo de copia", font=SUBTITLE).grid(row=14, column=0, columnspan=4, sticky="w", padx=18, pady=(8, 2))
+        ctk.CTkLabel(scroll, text="Modo de copia", font=SUBTITLE).grid(row=15, column=0, columnspan=4, sticky="w", padx=18, pady=(8, 2))
         ctk.CTkRadioButton(scroll, text="⚡ Directo SSH (rápido, recomendado)",
-                           variable=self.var_mode, value="ssh", font=BODY).grid(row=15, column=0, columnspan=4, sticky="w", padx=18, pady=3)
+                           variable=self.var_mode, value="ssh", font=BODY).grid(row=16, column=0, columnspan=4, sticky="w", padx=18, pady=3)
         ctk.CTkRadioButton(scroll, text="💾 Fichero local (exportar en paso 1 y subir)",
-                           variable=self.var_mode, value="file", font=BODY).grid(row=16, column=0, columnspan=4, sticky="w", padx=18, pady=(3, 8))
+                           variable=self.var_mode, value="file", font=BODY).grid(row=17, column=0, columnspan=4, sticky="w", padx=18, pady=(3, 8))
 
         btns = ctk.CTkFrame(self.f3, fg_color="transparent")
         btns.pack(fill="x", padx=18, pady=12)
@@ -814,6 +824,22 @@ class App(ctk.CTk):
             self.cb_bridge.configure(values=bridges)
             if bridges and not self.cb_bridge.get():
                 self.cb_bridge.set("vmbr0" if "vmbr0" in bridges else bridges[0])
+            try:
+                cpu_types = self.client.list_cpu_types(node)
+            except Exception:
+                cpu_types = []
+            if cpu_types:
+                cur = self.cb_cpu.get()
+                self.cb_cpu.configure(values=cpu_types)
+                if cur in cpu_types:
+                    self.cb_cpu.set(cur)
+                else:
+                    for pref in ("host", "x86-64-v4", "x86-64-v3-AES", "x86-64-v3", "x86-64-v2-AES"):
+                        if pref in cpu_types:
+                            self.cb_cpu.set(pref)
+                            break
+                    else:
+                        self.cb_cpu.set(cpu_types[0])
             fw = getattr(self, "_firmware", "UEFI")
             self.cb_bios.set("ovmf" if fw == "UEFI" else "seabios")
             if not self.e_localqcow2.get().strip():
@@ -844,6 +870,7 @@ class App(ctk.CTk):
         bios = self.cb_bios.get().strip() or "ovmf"
         machine = self.cb_machine.get().strip() or "q35"
         netmodel = self.cb_net.get().strip() or "virtio"
+        scsihw = self.cb_scsihw.get().strip() or "lsi"
         use_tpm = bool(self.var_tpm.get())
         mode = getattr(self, "var_mode", None).get() if getattr(self, "var_mode", None) else "ssh"
         tmp_sel = ""
@@ -858,9 +885,9 @@ class App(ctk.CTk):
         else:
             self.log("Temporal: /tmp del nodo (pequeño; elige otro si el disco no cabe).")
 
-        self.log(f"Creando VM {vmid} ({name}) en {node}: {socks}x{cores} [{cputype}], {mem} MB, {bios}/{machine}, {netmodel}/{bridge} ...")
+        self.log(f"Creando VM {vmid} ({name}) en {node}: {socks}x{cores} [{cputype}], {mem} MB, {bios}/{machine}, {scsihw}, {netmodel}/{bridge} ...")
         self.client.create_vm(node, vmid, name, mem, socks, cores, cpu=cputype, ostype=ostype,
-                               bios=bios, machine=machine, scsihw="lsi",
+                               bios=bios, machine=machine, scsihw=scsihw,
                               net_bridge=bridge, net_model=netmodel,
                               use_efi=(bios == "ovmf"), use_tpm=use_tpm, efi_storage=storage)
         self.log("VM creada.")

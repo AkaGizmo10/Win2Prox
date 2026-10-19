@@ -306,6 +306,13 @@ class ProxmoxClient:
         bridges = [n.get("iface") for n in nets if str(n.get("type", "")).lower() == "bridge"]
         return bridges or ["vmbr0"]
 
+    def list_cpu_types(self, node: str) -> list[str]:
+        try:
+            data = self.get(f"/nodes/{node}/capabilities/qemu/cpu") or []
+            return [c["name"] for c in data if c.get("name")]
+        except Exception:
+            return []
+
     def create_vm(
         self,
         node: str,
