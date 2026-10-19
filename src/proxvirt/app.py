@@ -693,8 +693,9 @@ class App(ctk.CTk):
         self.e_cores = self._f3entry(scroll, "Núcleos por procesador", 6, 2, "2")
         self.e_ram = self._f3entry(scroll, "Memoria (MB)", 7, 0, "4096")
         ctk.CTkLabel(scroll, text="Tipo de CPU", font=BODY).grid(row=7, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.cb_cpu = ctk.CTkComboBox(scroll, values=["host"], width=170, font=BODY)
-        _readonly(self.cb_cpu)
+        import tkinter.ttk as _ttk
+        self.cb_cpu = _ttk.Combobox(scroll, values=["host"], width=24, state="readonly", height=8)
+        _ttk.Style().configure("TCombobox", padding=4)
         self.cb_cpu.set("host")
         self.cb_cpu.grid(row=7, column=3, sticky="w", padx=8, pady=5)
         # Etiquetas idénticas a Proxmox (Crear VM -> SO -> Microsoft Windows).
@@ -867,7 +868,7 @@ class App(ctk.CTk):
                             self.cb_cpu.set(pref)
                             break
                     else:
-                        self.cb_cpu.set(self.cb_cpu._values[0])
+                        self.cb_cpu.set(self.cb_cpu["values"][0] if self.cb_cpu["values"] else "host")
             fw = getattr(self, "_firmware", "UEFI")
             self.cb_bios.set("ovmf" if fw == "UEFI" else "seabios")
             if not self.e_localqcow2.get().strip():
