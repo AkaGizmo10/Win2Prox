@@ -1,6 +1,6 @@
 ; Instalador Inno Setup para Win2Prox (opcional, tras build.ps1)
 #define MyAppName "Win2Prox"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "1.0.0"
 #define MyAppExe "Win2Prox.exe"
 
 [Setup]

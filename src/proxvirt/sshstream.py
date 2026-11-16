@@ -28,6 +28,8 @@ from .direct_qcow2 import (
     live_copy_ok,
     needs_shadow,
     vss_impossible,
+    ensure_shadow_room,
+    restore_shadow_room,
 )
 from .sshutil import ssh_connect
 from .winutil import run_hidden
@@ -48,12 +50,14 @@ f = os.open(p, os.O_WRONLY|os.O_CREAT|os.O_TRUNC, 0o600)
 os.ftruncate(f, t)
 r = sys.stdin.buffer
 got = 0
+end_sent = -1
 while True:
     hdr = r.read(12)
     if len(hdr) < 12:
         raise SystemExit(1)
     off, sz = struct.unpack('>QI', hdr)
     if sz == 4294967295:
+        end_sent = off
         break
     left = sz
     while left:
@@ -64,6 +68,9 @@ while True:
         off += len(b)
         left -= len(b)
         got += len(b)
+if end_sent != got:
+    print('RECV-MISMATCH %d %d' % (got, end_sent), flush=True)
+    raise SystemExit(3)
 os.fsync(f)
 os.close(f)
 print('RECV-OK %d' % got, flush=True)
@@ -96,8 +103,105 @@ def _sendall(chan, buf: bytes) -> None:
         mv = mv[n:]
 
 
+READ_RETRIES = 3
+
+# Códigos de Windows que el runtime de C convierte todos en "[Errno 13] Permission denied".
+_ERR_MEDIA = {23, 27, 30, 31, 1117}       # CRC, sector no encontrado, fallo de lectura, E/S
+_ERR_GONE = {2, 3, 21, 1, 6, 1167}        # sombra/dispositivo ya no existe o no está listo
+_ERR_LOCKED = {5, 32, 33, 108}            # acceso denegado / bloqueado por otro proceso
+
+
+def _win_read_probe(path: str, offset: int, n: int = 1 << 20) -> tuple[int | None, str]:
+    """Repite la lectura con ReadFile para obtener el código de error real de Windows."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong,
+                                         ctypes.POINTER(ctypes.c_longlong), wintypes.DWORD]
+        k32.SetFilePointerEx.restype = wintypes.BOOL
+        k32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                                 ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+        k32.ReadFile.restype = wintypes.BOOL
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        def werr():
+            c = ctypes.get_last_error()
+            return c, f"WinError {c}: {ctypes.FormatError(c).strip()}"
+
+        h = k32.CreateFileW(path, 0x80000000, 0x1 | 0x2, None, 3, 0, None)
+        if not h or h == wintypes.HANDLE(-1).value:
+            c, d = werr()
+            return c, f"no se pudo reabrir el origen ({d})"
+        try:
+            if not k32.SetFilePointerEx(h, offset - (offset % 4096), None, 0):
+                return werr()
+            buf = ctypes.create_string_buffer(n)
+            got = wintypes.DWORD(0)
+            if k32.ReadFile(h, buf, n, ctypes.byref(got), None):
+                return 0, f"al repetir la lectura funcionó ({got.value} bytes): fallo transitorio"
+            return werr()
+        finally:
+            k32.CloseHandle(h)
+    except Exception as e:  # noqa: BLE001
+        return None, f"sin sonda ({e})"
+
+
+def _read_error_hint(code: int | None) -> str:
+    if code in _ERR_MEDIA:
+        return ("Windows no puede leer ese tramo del disco (posible sector dañado). "
+                "Ejecuta «chkdsk C: /scan» y revisa la salud del disco antes de reintentar.")
+    if code in _ERR_GONE:
+        return ("La copia de sombra (VSS) dejó de existir durante la copia: Windows la borra si se queda "
+                "sin espacio de sombras. Amplíalo con «vssadmin resize shadowstorage /for=C: /on=C: "
+                "/maxsize=20%» y evita usar mucho el PC durante la copia.")
+    if code in _ERR_LOCKED:
+        return ("Otro programa (antivirus o cifrado de disco) bloqueó la lectura. Desactívalo o "
+                "añade una exclusión para Win2Prox durante la migración.")
+    if code == 0:
+        return "El fallo fue transitorio; vuelve a intentarlo."
+    return ("Suele deberse a un sector dañado, a que Windows borró la copia de sombra (VSS) "
+            "o a un antivirus que bloquea el acceso al disco.")
+
+
+def _drop_shadows(shadows: dict) -> None:
+    """Borra las sombras VSS indicadas. Nunca lanza."""
+    for s in shadows.values():
+        try:
+            delete_shadow(s["id"])
+        except Exception:
+            pass
+
+
 def _prepare_disk(disk_number: int, log) -> dict:
-    """Fase local (sin red): layout + VSS + shadows. Debe ir ANTES de abrir SSH."""
+    """Fase local (sin red): layout + VSS + shadows. Debe ir ANTES de abrir SSH.
+
+    Si falla a mitad, borra las sombras ya creadas antes de propagar el error.
+    """
+    shadows: dict[int, dict[str, str]] = {}
+    room: list = []
+    try:
+        prep = _prepare_disk_inner(disk_number, log, shadows, room)
+        prep["vss_room"] = room
+        return prep
+    except BaseException:
+        _drop_shadows(shadows)
+        restore_shadow_room(room, log)
+        raise
+
+
+def _release_local(prep: dict | None, log) -> None:
+    """Borra las sombras y devuelve el espacio de instantáneas a su valor original."""
+    if not prep:
+        return
+    _drop_shadows(prep["shadows"])
+    restore_shadow_room(prep.get("vss_room"), log)
+
+
+def _prepare_disk_inner(disk_number: int, log, shadows: dict, room: list) -> dict:
     disks = {d.number: d for d in list_disks()}
     if disk_number not in disks:
         raise RuntimeError(f"Disco {disk_number} no encontrado.")
@@ -111,7 +215,6 @@ def _prepare_disk(disk_number: int, log) -> dict:
         log(f"  Part{p.number}: {p.size/1024**3:.2f} GiB letra='{p.drive_letter}' fs={p.filesystem}")
     from .direct_qcow2 import ensure_vss_services as _ensure_vss
     _ensure_vss(log)
-    shadows: dict[int, dict[str, str]] = {}
     fails: list[str] = []
     live_path = rf"\\.\PhysicalDrive{disk_number}"
     for p in layout:
@@ -133,6 +236,13 @@ def _prepare_disk(disk_number: int, log) -> dict:
     for p in data_parts:
         if p.number not in shadows:
             raise RuntimeError(f"Part{p.number} sin sombra. Abortado.")
+    # Margen de instantáneas: si Windows escribe mucho en el volumen durante la copia
+    # (Windows Update...), sin margen borraría la sombra a mitad (Volsnap 33 -> Errno 13).
+    for p in layout:
+        if p.number in shadows:
+            item = ensure_shadow_room(p.volume_id, log)
+            if item and all(it["dev"] != item["dev"] for it in room):
+                room.append(item)
     # Bitmap NTFS por partición con sombra: solo se leerá lo usado.
     # Se hace aquí (fase local) para conocer el total físico antes del envío.
     bitmap: dict[int, list[tuple[int, int]] | None] = {}
@@ -194,15 +304,49 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
     live = open(live_path, "rb")
     sh = {pn: open(s["device"], "rb") for pn, s in shadows.items()}
     try:
+        def _fail(tag: str, pos: int, e: OSError, vid: str = "", path: str = "") -> RuntimeError:
+            # Error de lectura local con contexto (qué parte, dónde y la causa real de Windows).
+            log(f"    ERROR leyendo {tag} en {pos/1024**3:.2f} GiB (byte {pos}): {e!r}")
+            code, desc = (None, "")
+            if path:
+                code, desc = _win_read_probe(path, pos)
+                log(f"    sonda de lectura nativa: {desc}")
+            if vid:
+                try:
+                    from .direct_qcow2 import vss_diagnose
+                    vss_diagnose(vid, log)
+                except Exception:
+                    pass
+            hint = _read_error_hint(code)
+            return RuntimeError(f"No se pudo leer {tag} en la posición {pos/1024**3:.2f} GiB "
+                                f"({e}; {desc or 'sin código de Windows'}). {hint} Detalle en el registro.")
+
         def _chunks(fh, base: int, size: int, tag: str, dev_off: int = 0,
-                      pad_end: int | None = None):
+                      pad_end: int | None = None, vid: str = ""):
             # pad_end: offset de device a partir del cual un EOF persistente se
             # emite como hueco (ceros) en vez de abortar. Solo para la cola de
             # la partición: la sombra a veces sirve unos KB menos que el fs.
             # Un EOF antes = aborta (posible sombra caída a mitad).
             off, left, got, vacios, padded = 0, size, 0, 0, False
+            errs = 0
             while left > 0:
-                buf = fh.read(min(REC, left))
+                try:
+                    buf = fh.read(min(REC, left))
+                except OSError as e:
+                    errs += 1
+                    if errs <= READ_RETRIES:
+                        log(f"    {tag}: error de lectura en {(dev_off + off)/1024**3:.2f} GiB ({e}); "
+                            f"reintento {errs}/{READ_RETRIES} ...")
+                        time.sleep(2 * errs)
+                        try:
+                            fh.seek(dev_off + off)
+                        except Exception:
+                            pass
+                        continue
+                    raise _fail(tag, dev_off + off, e, vid, getattr(fh, "name", "")) from e
+                if errs:
+                    log(f"    {tag}: lectura recuperada tras {errs} reintento(s).")
+                    errs = 0
                 if not buf:
                     vacios += 1
                     if vacios > 3:
@@ -229,8 +373,11 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
                 raise RuntimeError(f"{tag}: devolvió {got} de {size} bytes "
                                    f"(corte en offset {base + off}). ¿Sombra VSS "
                                    f"eliminada a mitad? Ver `vssadmin list shadows`. Abortado.")
-        live.seek(0)
-        head = live.read(min(HEAD_TAIL, total))
+        try:
+            live.seek(0)
+            head = live.read(min(HEAD_TAIL, total))
+        except OSError as e:
+            raise _fail("la cabecera del disco (GPT/MBR)", 0, e) from e
         if head:
             yield (0, len(head), None if _is_zero(head) else head, len(head))
         for p in layout:
@@ -248,18 +395,26 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
                         rn = min(rn, p.size - ro)
                         if ro > pos:
                             yield (p.offset + pos, ro - pos, None, 0)
-                        fh.seek(ro)
-                        yield from _chunks(fh, p.offset + ro, rn, f"Shadow Part{p.number}", ro, pad)
+                        try:
+                            fh.seek(ro)
+                        except OSError as e:
+                            raise _fail(f"Shadow Part{p.number}", ro, e, p.volume_id) from e
+                        yield from _chunks(fh, p.offset + ro, rn, f"Shadow Part{p.number}", ro, pad,
+                                           p.volume_id)
                         pos = ro + rn
                     if pos < p.size:
                         yield (p.offset + pos, p.size - pos, None, 0)
                     continue
                 log(f"  Part{p.number} desde Shadow ({p.size/1024**3:.2f} GiB) ...")
                 fh.seek(0)
-                yield from _chunks(fh, p.offset, p.size, f"Shadow Part{p.number}", 0, pad)
+                yield from _chunks(fh, p.offset, p.size, f"Shadow Part{p.number}", 0, pad,
+                                   p.volume_id)
             elif live_copy_ok(p):
                 log(f"  Part{p.number} desde live ({p.size/1024**2:.0f} MiB) ...")
-                live.seek(p.offset)
+                try:
+                    live.seek(p.offset)
+                except OSError as e:
+                    raise _fail(f"Live Part{p.number}", p.offset, e) from e
                 yield from _chunks(live, p.offset, p.size, f"Live Part{p.number}", p.offset)
             else:
                 raise RuntimeError(
@@ -267,8 +422,11 @@ def _iter_prepared(prep: dict, log) -> Iterable[tuple[int, int, bytes | None, in
                     "Móntala con letra y reintenta.")
         tail_n = min(HEAD_TAIL, total - HEAD_TAIL)
         if tail_n > 0:
-            live.seek(total - tail_n)
-            tail = live.read(tail_n)
+            try:
+                live.seek(total - tail_n)
+                tail = live.read(tail_n)
+            except OSError as e:
+                raise _fail("la cola del disco (GPT de respaldo)", total - tail_n, e) from e
             if tail:
                 yield (total - tail_n, len(tail), None if _is_zero(tail) else tail, len(tail))
     finally:
@@ -356,7 +514,11 @@ def sshsend_migrate(
         gen = lambda: _iter_prepared(prep, L)  # noqa: E731
         label = "streaming"
     L(f"Directo SSH ({label}): sin SFTP, una sola conexión.")
-    client = ssh_connect(ssh_host, int(ssh_port), ssh_user, ssh_password, otp=ssh_otp, log=L)
+    try:
+        client = ssh_connect(ssh_host, int(ssh_port), ssh_user, ssh_password, otp=ssh_otp, log=L)
+    except BaseException:
+        _release_local(prep, L)
+        raise
     try:
         try:
             _t = client.get_transport()
@@ -396,26 +558,41 @@ def sshsend_migrate(
             sent = pdone = 0
             t0 = time.time()
             last_log = t0
-            for off, size, data, phys in gen():
-                if data:
-                    _sendall(chan, HDR.pack(off, len(data)))
-                    _sendall(chan, data)
-                    sent += len(data)
-                pdone += phys
-                if progress:
-                    try:
-                        progress(min(pdone, ptotal), ptotal)
-                    except Exception:
-                        pass
-                now = time.time()
-                if now - last_log > 30:
-                    last_log = now
-                    el = max(now - t0, 1)
-                    rate = pdone / el
-                    eta = (ptotal - pdone) / rate if rate > 0 else 0
-                    L(f"  ... leído {pdone/1024**3:.1f}/{ptotal/1024**3:.1f} GiB "
-                       f"({sent/1024**3:.1f} enviados) a {sent/1024**2/el:.0f} MiB/s · "
-                       f"ETA {_fmt_eta(eta)}")
+            try:
+                for off, size, data, phys in gen():
+                    if data:
+                        _sendall(chan, HDR.pack(off, len(data)))
+                        _sendall(chan, data)
+                        sent += len(data)
+                    pdone += phys
+                    if progress:
+                        try:
+                            progress(min(pdone, ptotal), ptotal)
+                        except Exception:
+                            pass
+                    now = time.time()
+                    if now - last_log > 30:
+                        last_log = now
+                        el = max(now - t0, 1)
+                        rate = pdone / el
+                        eta = (ptotal - pdone) / rate if rate > 0 else 0
+                        L(f"  ... leído {pdone/1024**3:.1f}/{ptotal/1024**3:.1f} GiB "
+                           f"({sent/1024**3:.1f} enviados) a {sent/1024**2/el:.0f} MiB/s · "
+                           f"ETA {_fmt_eta(eta)}")
+            except BaseException:
+                # Copia interrumpida: cerrar el receptor y no dejar el temporal ocupando el nodo.
+                L("  Copia interrumpida: borrando el temporal del nodo ...")
+                try:
+                    chan.close()
+                except Exception:
+                    pass
+                try:
+                    _, so_rm, _ = client.exec_command(f"rm -f {remote_tmp}")
+                    so_rm.channel.recv_exit_status()
+                    L(f"  Temporal borrado: {remote_tmp}")
+                except Exception as e_rm:
+                    L(f"  AVISO: no se pudo borrar {remote_tmp} ({e_rm}). Bórralo a mano en el nodo.")
+                raise
             # FIN (+ bytes enviados para verificación)
             _sendall(chan, HDR.pack(sent, ENDMAGIC))
             try:
@@ -440,8 +617,16 @@ def sshsend_migrate(
             out = out_b.decode(errors="replace").strip()
             err = err_b.decode(errors="replace").strip()
             L(f"  receptor: rc={rc} {out} {err[:200]}")
-            if rc != 0 or "RECV-OK" not in out:
-                raise RuntimeError(f"Receptor del nodo falló (rc={rc}): {(out + err)[:400]}")
+            m_ok = re.search(r"RECV-OK (\d+)", out)
+            got_remote = int(m_ok.group(1)) if m_ok else -1
+            if rc != 0 or got_remote != sent:
+                try:
+                    client.exec_command(f"rm -f {remote_tmp}")
+                except Exception:
+                    pass
+                raise RuntimeError(
+                    f"Verificación fallida: enviados {sent} bytes, el nodo confirma {got_remote} "
+                    f"(rc={rc}). Temporal borrado. Detalle: {(out + err)[:400]}")
             el = max(time.time() - t0, 1)
             L(f"  enviados {sent/1024**3:.2f} GiB en {el/60:.1f} min ({sent/1024**2/el:.0f} MiB/s).")
             if sent < max(1 * 1024**3, int(total * 0.005)):
@@ -514,6 +699,12 @@ def sshsend_migrate(
             err2 = b"".join(err_acc) + se2.read()
             err2 = err2.decode(errors="replace")
             if so2.channel.recv_exit_status() != 0:
+                try:
+                    _, so_rm, _ = client.exec_command(f"rm -f {remote_tmp}")
+                    so_rm.channel.recv_exit_status()
+                    L(f"  Temporal borrado tras el fallo: {remote_tmp}")
+                except Exception:
+                    L(f"  AVISO: no se pudo borrar {remote_tmp}. Bórralo a mano en el nodo.")
                 raise RuntimeError(f"Import/convert falló: {(err2 or out2)[-600:]}")
             if local_file is None and storage_is_file and storage_path:
                 pass  # volid ya calculado
@@ -551,10 +742,5 @@ def sshsend_migrate(
             except Exception:
                 pass
     finally:
-        if prep:
-            for s in prep["shadows"].values():
-                try:
-                    delete_shadow(s["id"])
-                except Exception:
-                    pass
+        _release_local(prep, L)
         client.close()

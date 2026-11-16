@@ -294,6 +294,102 @@ def delete_shadow(shadow_id: str) -> None:
         pass
 
 
+# ---------- Espacio de instantáneas (diff area) ----------
+# Si el volumen se escribe mucho durante la copia (p. ej. Windows Update), el espacio de
+# instantáneas llega a su máximo y Windows BORRA la sombra a mitad (evento Volsnap 33):
+# la lectura falla con "[Errno 13] Permission denied". Se amplía el máximo mientras dura
+# la copia y se restaura el valor original al terminar.
+_VSS_UNBOUNDED = 2 ** 63          # MaxSpace >= esto = sin límite (UINT64 máx en WMI)
+SHADOW_ROOM_SHARE = 0.6           # margen: usado + 60 % del espacio libre del volumen
+
+
+def _shadow_storage_info(volume_id: str) -> Dict[str, object] | None:
+    """MaxSpace/UsedSpace de la sombra del volumen + libre. Vía WMI (no depende del idioma)."""
+    vid = (volume_id or "").replace("'", "''")
+    ps = (
+        f"$vid = '{vid}'; "
+        "if ($vid -match '^[A-Za-z]:') { $v = Get-CimInstance Win32_Volume | Where-Object { "
+        "$_.DriveLetter -eq $vid.Substring(0,2).ToUpper() } | Select-Object -First 1 } "
+        "else { $v = Get-CimInstance Win32_Volume | Where-Object { $_.DeviceID -eq $vid } | Select-Object -First 1 }; "
+        "if (-not $v) { 'null'; return }; "
+        "$s = Get-CimInstance Win32_ShadowStorage | Where-Object { $_.Volume.DeviceID -eq $v.DeviceID } | Select-Object -First 1; "
+        "[pscustomobject]@{ Dev=[string]$v.DeviceID; Free=[string]$v.FreeSpace; Found=[bool]$s; "
+        "Max=[string]$s.MaxSpace; Used=[string]$s.UsedSpace } | ConvertTo-Json -Compress"
+    )
+    data = _parse_ps_json(_ps(ps, timeout=90))
+    if not data:
+        return None
+    d = data[0]
+
+    def num(k):
+        try:
+            return int(str(d.get(k) or "0").strip() or 0)
+        except ValueError:
+            return 0
+    return {"dev": str(d.get("Dev") or ""), "found": bool(d.get("Found")),
+            "free": num("Free"), "max": num("Max"), "used": num("Used")}
+
+
+def _set_shadow_max(dev: str, value: int) -> None:
+    dev_q = dev.replace("'", "''")
+    _ps(
+        f"$s = Get-CimInstance Win32_ShadowStorage | Where-Object {{ $_.Volume.DeviceID -eq '{dev_q}' }} "
+        "| Select-Object -First 1; if (-not $s) { throw 'sin asociación de instantáneas' }; "
+        f"Set-CimInstance -InputObject $s -Property @{{MaxSpace=[uint64]{int(value)}}} -ErrorAction Stop; 'OK'",
+        timeout=90)
+
+
+def ensure_shadow_room(volume_id: str, log=None) -> Dict[str, object] | None:
+    """Amplía temporalmente el máximo de instantáneas del volumen. Devuelve lo necesario para
+    restaurarlo (o None si no hizo falta / no se pudo). Nunca lanza."""
+    def L(m):
+        if log:
+            log(m)
+    name = _vss_for(volume_id) or volume_id
+    try:
+        info = _shadow_storage_info(volume_id)
+    except Exception as e:
+        L(f"  (no se pudo consultar el espacio de instantáneas de {name} — {e})")
+        return None
+    if not info or not info["found"] or not info["dev"]:
+        return None
+    gb = lambda n: f"{n / 1024**3:.1f} GB"  # noqa: E731
+    mx, used, free = int(info["max"]), int(info["used"]), int(info["free"])
+    if mx >= _VSS_UNBOUNDED:
+        L(f"  espacio de instantáneas de {name} — sin límite.")
+        return None
+    target = used + int(free * SHADOW_ROOM_SHARE)
+    if target <= mx:
+        L(f"  espacio de instantáneas de {name} — máximo {gb(mx)} (suficiente).")
+        return None
+    try:
+        _set_shadow_max(str(info["dev"]), target)
+    except Exception as e:
+        L(f"  AVISO: no se pudo ampliar el espacio de instantáneas de {name} ({e}). "
+          f"Máximo actual {gb(mx)}: si Windows escribe mucho en {name} durante la copia, "
+          "puede borrar la sombra.")
+        return None
+    L(f"  espacio de instantáneas de {name} — máximo ampliado de {gb(mx)} a {gb(target)} "
+      "mientras dura la copia (se restaura al terminar).")
+    return {"dev": info["dev"], "orig": mx, "name": name}
+
+
+def restore_shadow_room(items, log=None) -> None:
+    """Devuelve el máximo de instantáneas a su valor original. Nunca lanza."""
+    for it in items or []:
+        if not it:
+            continue
+        try:
+            _set_shadow_max(str(it["dev"]), int(it["orig"]))
+            if log:
+                log(f"  espacio de instantáneas de {it['name']} — restaurado a "
+                    f"{int(it['orig']) / 1024**3:.1f} GB.")
+        except Exception as e:
+            if log:
+                log(f"  AVISO: no se pudo restaurar el espacio de instantáneas de {it['name']} ({e}). "
+                    f"Valor original: {int(it['orig'])} bytes.")
+
+
 def _open_raw(path: str):
     # Abrir volumen/disco raw en binario. Requiere admin.
     return open(path, "rb")

@@ -35,10 +35,144 @@ def _asset(name: str) -> Path:
 LOGO_PNG = _asset("logo.png")
 LOGO_ICO = _asset("logo.ico")
 
-TITLE = ("Segoe UI", 15, "bold")
-SUBTITLE = ("Segoe UI", 12, "bold")
-BODY = ("Segoe UI", 12)
-HINT = ("Segoe UI", 11)
+# ======================= Diseño (solo apariencia) =======================
+BG = "#07090f"
+SURFACE = "#0b0f18"
+CARD = "#10151f"
+CARD_HI = "#151b28"
+BORDER = "#1d2433"
+BORDER_HI = "#2b354b"
+FIELD = "#090c13"
+FIELD_BORDER = "#242e42"
+HOVER = "#182031"
+ACCENT = "#5b8cff"
+ACCENT_HOVER = "#4a79ec"
+ACCENT_2 = "#38bdf8"
+ACCENT_SOFT = "#141d36"
+ACCENT_LINE = "#2f4a8a"
+ORANGE = "#ff8a3d"
+ORANGE_HOVER = "#f2762a"
+OK = "#34d399"
+OK_SOFT = "#0d241d"
+DANGER = "#e5484d"
+TXT = "#eef2fa"
+TXT2 = "#a3aec2"
+TXT3 = "#687489"
+
+# Iconos nativos de Windows 11 (Segoe Fluent Icons / MDL2 en Windows 10).
+ICON_CODES = {
+    "search": 0xE721, "download": 0xE896, "link": 0xE71B, "diag": 0xE9D9,
+    "refresh": 0xE72C, "play": 0xE768, "check": 0xE73E, "back": 0xE72B,
+    "fwd": 0xE72A, "drive": 0xEDA2, "server": 0xE839, "vm": 0xF158,
+    "folder": 0xE8B7, "up": 0xE70E, "down": 0xE70D, "info": 0xE946,
+    "lock": 0xE72E, "key": 0xE8D7, "cpu": 0xE950, "storage": 0xE8F1,
+    "globe": 0xE909, "shield": 0xEA18, "bolt": 0xE945, "save": 0xE74E,
+    "pc": 0xE977, "list": 0xEA37, "power": 0xE7E8,
+}
+
+# Texto humano para cada tarea en segundo plano (estado y registro).
+TASK_LABELS = {
+    "do_scan": "Buscando los discos de este PC",
+    "do_capture": "Exportando el disco a un fichero",
+    "do_connect": "Conectando con tu Proxmox",
+    "do_diag_tfa": "Comprobando el doble factor y la hora",
+    "refresh_pve_lists": "Cargando nodos, almacenes y redes de Proxmox",
+    "do_full_migrate": "Creando la máquina y copiando el disco",
+}
+
+# Fuentes y estilos: se resuelven en _init_theme() cuando ya existe la ventana Tk
+# (así se elige Segoe UI Variable si está instalada y Segoe UI si no).
+H1 = H2 = H3 = BODY = SMALL = EYEBROW = MONO = TK_BODY = None
+ENTRY: dict = {}
+COMBO: dict = {}
+SWITCH: dict = {}
+CHECK: dict = {}
+RADIO: dict = {}
+BTN_PRIMARY: dict = {}
+BTN_CTA: dict = {}
+BTN_GHOST: dict = {}
+BTN_MINI: dict = {}
+_ICON_FILE: str | None = None
+_ICON_CACHE: dict = {}
+
+
+def _init_theme(root) -> None:
+    global H1, H2, H3, BODY, SMALL, EYEBROW, MONO, TK_BODY
+    global ENTRY, COMBO, SWITCH, CHECK, RADIO, BTN_PRIMARY, BTN_CTA, BTN_GHOST, BTN_MINI
+    global _ICON_FILE
+    import tkinter.font as tkfont
+    try:
+        fams = set(tkfont.families(root))
+    except Exception:
+        fams = set()
+
+    def pick(*names):
+        for n in names:
+            if n in fams:
+                return n
+        return names[-1]
+
+    disp_semi = pick("Segoe UI Variable Display Semib", "Segoe UI Semibold")
+    text = pick("Segoe UI Variable Text", "Segoe UI")
+    text_semi = pick("Segoe UI Variable Text Semibold", "Segoe UI Semibold")
+    mono = pick("Cascadia Mono", "Consolas")
+    H1 = (disp_semi, 26)
+    H2 = (disp_semi, 16)
+    H3 = (text_semi, 13)
+    BODY = (text, 12)
+    SMALL = (text, 11)
+    EYEBROW = (text_semi, 10)
+    MONO = (mono, 10)
+    TK_BODY = (text, 10)
+
+    ENTRY = dict(font=BODY, fg_color=FIELD, border_color=FIELD_BORDER, border_width=1,
+                 text_color=TXT, placeholder_text_color=TXT3, corner_radius=10, height=38)
+    COMBO = dict(font=BODY, fg_color=FIELD, border_color=FIELD_BORDER, border_width=1,
+                 button_color=FIELD, button_hover_color=ACCENT_SOFT, text_color=TXT,
+                 dropdown_fg_color=CARD_HI, dropdown_hover_color=ACCENT_SOFT,
+                 dropdown_text_color=TXT, dropdown_font=BODY, corner_radius=10, height=38)
+    SWITCH = dict(font=BODY, text_color=TXT, fg_color=FIELD_BORDER, progress_color=ACCENT,
+                  button_color="#ffffff", button_hover_color="#dfe6f5",
+                  switch_width=40, switch_height=20)
+    CHECK = dict(font=BODY, fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=BORDER_HI,
+                 text_color=TXT, corner_radius=7, checkmark_color="#ffffff",
+                 checkbox_width=22, checkbox_height=22)
+    RADIO = dict(font=BODY, fg_color=ACCENT, hover_color=ACCENT_HOVER, border_color=BORDER_HI,
+                 text_color=TXT, radiobutton_width=20, radiobutton_height=20)
+    BTN_PRIMARY = dict(font=H3, fg_color=ACCENT, hover_color=ACCENT_HOVER, text_color="#ffffff",
+                       text_color_disabled="#8f9bb5", corner_radius=12, height=42)
+    BTN_CTA = dict(font=(disp_semi, 14), fg_color=ORANGE, hover_color=ORANGE_HOVER,
+                   text_color="#1b1207", text_color_disabled="#6e5a46", corner_radius=14, height=46)
+    BTN_GHOST = dict(font=BODY, fg_color=CARD, hover_color=HOVER, border_width=1,
+                     border_color=BORDER_HI, text_color=TXT, text_color_disabled="#5c687d",
+                     corner_radius=12, height=42)
+    BTN_MINI = dict(font=BODY, fg_color="transparent", hover_color=HOVER, border_width=1,
+                    border_color=BORDER_HI, text_color=TXT2, corner_radius=9, height=32)
+    for f in (r"C:\Windows\Fonts\SegoeIcons.ttf", r"C:\Windows\Fonts\segmdl2.ttf"):
+        if Path(f).exists():
+            _ICON_FILE = f
+            break
+
+
+def icon(name: str, size: int = 18, color: str = TXT):
+    """Icono Fluent como CTkImage (None si la fuente de iconos no está)."""
+    if not _ICON_FILE or name not in ICON_CODES:
+        return None
+    key = (name, size, color)
+    if key in _ICON_CACHE:
+        return _ICON_CACHE[key]
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        px = size * 4
+        img = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+        fnt = ImageFont.truetype(_ICON_FILE, int(px * 0.92))
+        ImageDraw.Draw(img).text((px / 2, px / 2), chr(ICON_CODES[name]), font=fnt,
+                                 fill=color, anchor="mm")
+        im = ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
+    except Exception:
+        im = None
+    _ICON_CACHE[key] = im
+    return im
 
 
 def _readonly(cb):
@@ -80,8 +214,9 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title(f"Win2Prox {__version__} — P2V Windows → Proxmox (qcow2)")
-        self.geometry("1120x830")
-        self.minsize(1020, 740)
+        self.geometry("1360x900")
+        self.minsize(1220, 800)
+        self.configure(fg_color=BG)
         self.log_q: queue.Queue[str] = queue.Queue()
         self.client: ProxmoxClient | None = None
         self.conn = ProxmoxConnection(host="", port=8006, username="root", realm="pam",
@@ -89,6 +224,7 @@ class App(ctk.CTk):
         self._disk_map: dict[str, int] = {}
         self._tmp_map: dict[str, tuple[str, str]] = {}
         self._storage_map: dict = {}
+        _init_theme(self)
         self._build()
         try:
             if LOGO_ICO.exists():
@@ -99,69 +235,131 @@ class App(ctk.CTk):
 
     # ================= base =================
     def _build(self):
-        self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(2, weight=1)
 
-        # ---- sidebar ----
-        side = ctk.CTkFrame(self, width=210, corner_radius=0)
-        side.grid(row=0, column=0, sticky="nsew")
-        side.grid_propagate(False)
+        # ---- cabecera: marca + asistente por pasos + estado de conexión ----
+        head = ctk.CTkFrame(self, height=80, corner_radius=0, fg_color=SURFACE)
+        head.grid(row=0, column=0, sticky="ew")
+        head.grid_columnconfigure(1, weight=1)
+        brand = ctk.CTkFrame(head, fg_color="transparent")
+        brand.grid(row=0, column=0, sticky="w", padx=(18, 10), pady=8)
+        logo_ok = False
         if LOGO_PNG.exists():
             try:
                 from PIL import Image
                 _img = Image.open(LOGO_PNG)
                 w, h = _img.size
-                dw = 176
-                dh = max(60, int(dw * h / max(w, 1)))
+                dh = 108
+                dw = max(108, int(dh * w / max(h, 1)))
                 self._logo_ctk = ctk.CTkImage(light_image=_img, dark_image=_img, size=(dw, dh))
-                ctk.CTkLabel(side, text="", image=self._logo_ctk).pack(pady=(16, 4))
+                ctk.CTkLabel(brand, text="", image=self._logo_ctk).pack(side="left", padx=(0, 14))
+                logo_ok = True
             except Exception:
-                ctk.CTkLabel(side, text="⚡ Win2Prox", font=("Segoe UI", 22, "bold")).pack(pady=(22, 2))
-        else:
-            ctk.CTkLabel(side, text="⚡ ProxVirt", font=("Segoe UI", 22, "bold")).pack(pady=(22, 2))
-        ctk.CTkLabel(side, text=f"v{__version__} · P2V en caliente", font=HINT,
-                     text_color="gray70").pack(pady=(0, 18))
-        self.nav_btns = []
-        for i, txt in enumerate(["①  Disco de este PC", "②  Proxmox", "③  Crear máquina"]):
-            b = ctk.CTkButton(side, text=txt, font=SUBTITLE, anchor="w", height=40,
-                              fg_color="transparent", hover_color=("gray75", "gray25"),
-                              command=lambda n=i: self.show_step(n))
-            b.pack(fill="x", padx=12, pady=4)
-            self.nav_btns.append(b)
-        self.lbl_side_status = ctk.CTkLabel(side, text="● sin conectar", font=HINT, text_color="gray60")
-        self.lbl_side_status.pack(side="bottom", pady=(0, 6))
-        self.lbl_side_node = ctk.CTkLabel(side, text="", font=HINT, text_color="gray60")
-        self.lbl_side_node.pack(side="bottom", pady=(0, 16))
+                pass
+        names = ctk.CTkFrame(brand, fg_color="transparent")
+        names.pack(side="left")
+        if not logo_ok:  # el logo ya lleva el nombre: no repetirlo
+            ctk.CTkLabel(names, text="Win2Prox", font=H2, text_color=TXT, anchor="w",
+                         height=22).pack(anchor="w")
+        ctk.CTkLabel(names, text=f"versión {__version__}", font=SMALL, text_color=TXT3,
+                     fg_color=CARD, corner_radius=10, height=24, padx=10).pack(anchor="w")
 
-        # ---- contenido ----
-        self.content = ctk.CTkFrame(self, corner_radius=0, fg_color="transparent")
-        self.content.grid(row=0, column=1, sticky="nsew", padx=14, pady=14)
+        stepper = ctk.CTkFrame(head, fg_color="transparent")
+        stepper.grid(row=0, column=1, pady=14)
+        self.nav_btns = []
+        self._step_titles = []
+        self._step_links = []
+        steps = [("PASO 1", "Disco de este PC"), ("PASO 2", "Proxmox"), ("PASO 3", "Crear máquina")]
+        for i, (eyebrow, title) in enumerate(steps):
+            if i:
+                ln = ctk.CTkFrame(stepper, width=54, height=2, corner_radius=1, fg_color=BORDER_HI)
+                ln.pack(side="left", padx=14)
+                self._step_links.append(ln)
+            b = ctk.CTkButton(stepper, text=str(i + 1), width=36, height=36, corner_radius=18,
+                              font=H3, border_width=2, command=lambda n=i: self.show_step(n))
+            b.pack(side="left")
+            self.nav_btns.append(b)
+            col = ctk.CTkFrame(stepper, fg_color="transparent")
+            col.pack(side="left", padx=(10, 0))
+            ctk.CTkLabel(col, text=eyebrow, font=EYEBROW, text_color=TXT3, anchor="w",
+                         height=14).pack(anchor="w")
+            t = ctk.CTkLabel(col, text=title, font=H3, text_color=TXT2, anchor="w",
+                             height=18, cursor="hand2")
+            t.pack(anchor="w")
+            t.bind("<Button-1>", lambda e, n=i: self.show_step(n))
+            self._step_titles.append(t)
+
+        chip = ctk.CTkFrame(head, fg_color=CARD, corner_radius=20, border_width=1, border_color=BORDER)
+        chip.grid(row=0, column=2, sticky="e", padx=(22, 12))
+        self.lbl_side_status = ctk.CTkLabel(chip, text="● sin conectar", font=H3, text_color=TXT3)
+        self.lbl_side_status.pack(side="left", padx=(16, 6), pady=8)
+        self.lbl_side_node = ctk.CTkLabel(chip, text="", font=SMALL, text_color=TXT2)
+        self.lbl_side_node.pack(side="left", padx=(0, 16), pady=8)
+
+        # botón Salir: discreto en reposo, rojo al pasar el ratón
+        self.btn_quit = ctk.CTkButton(head, text="Salir", image=icon("power", 16, TXT2),
+                                      compound="left", width=96, height=40, corner_radius=20,
+                                      font=H3, fg_color="transparent", hover_color=DANGER,
+                                      border_width=1, border_color=BORDER_HI, text_color=TXT2,
+                                      command=self._quit_app)
+        self.btn_quit.grid(row=0, column=3, sticky="e", padx=(0, 22))
+        self.btn_quit.bind("<Enter>", lambda e: self.btn_quit.configure(
+            fg_color=DANGER, border_color=DANGER, text_color="#ffffff",
+            image=icon("power", 16, "#ffffff")))
+        self.btn_quit.bind("<Leave>", lambda e: self.btn_quit.configure(
+            fg_color="transparent", border_color=BORDER_HI, text_color=TXT2,
+            image=icon("power", 16, TXT2)))
+
+        # línea de luz bajo la cabecera (degradado)
+        self._glow = tk.Canvas(self, height=2, highlightthickness=0, bd=0, bg=BG)
+        self._glow.grid(row=1, column=0, sticky="ew")
+        self._glow.bind("<Configure>", lambda e: self._paint_glow())
+
+        # ---- cuerpo: páginas del asistente + panel de actividad ----
+        body = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        body.grid(row=2, column=0, sticky="nsew")
+        body.grid_columnconfigure(0, weight=1)
+        body.grid_rowconfigure(0, weight=1)
+        self.content = ctk.CTkFrame(body, corner_radius=0, fg_color="transparent")
+        self.content.grid(row=0, column=0, sticky="nsew", padx=(30, 22), pady=(24, 22))
         self.content.grid_columnconfigure(0, weight=1)
         self.content.grid_rowconfigure(0, weight=1)
-        self.f1 = ctk.CTkFrame(self.content, corner_radius=12)
-        self.f2 = ctk.CTkFrame(self.content, corner_radius=12)
-        self.f3 = ctk.CTkFrame(self.content, corner_radius=12)
+        self.f1 = ctk.CTkFrame(self.content, fg_color=BG, corner_radius=0)
+        self.f2 = ctk.CTkFrame(self.content, fg_color=BG, corner_radius=0)
+        self.f3 = ctk.CTkFrame(self.content, fg_color=BG, corner_radius=0)
         for f in (self.f1, self.f2, self.f3):
             f.grid(row=0, column=0, sticky="nsew")
-            f.grid_columnconfigure(0, weight=1)
         self._build_f1()
         self._build_f2()
         self._build_f3()
 
-        # ---- barra inferior: estado + progreso + log ----
-        bottom = ctk.CTkFrame(self.content, corner_radius=12, height=230)
-        bottom.grid(row=1, column=0, sticky="ew", pady=(12, 0))
-        bottom.grid_columnconfigure(0, weight=1)
-        topbar = ctk.CTkFrame(bottom, fg_color="transparent")
-        topbar.grid(row=0, column=0, sticky="ew", padx=12, pady=(10, 4))
-        topbar.grid_columnconfigure(1, weight=1)
-        self.lbl_status = ctk.CTkLabel(topbar, text="Listo.", font=BODY, anchor="w")
-        self.lbl_status.grid(row=0, column=0, sticky="w")
-        self.prog = ctk.CTkProgressBar(topbar, height=14)
-        self.prog.grid(row=0, column=1, sticky="ew", padx=(12, 0))
+        act = ctk.CTkFrame(body, width=340, corner_radius=0, fg_color=SURFACE)
+        act.grid(row=0, column=1, sticky="ns")
+        act.pack_propagate(False)
+        ctk.CTkFrame(body, width=1, corner_radius=0, fg_color=BORDER).grid(row=0, column=1, sticky="nsw")
+        hdr = ctk.CTkFrame(act, fg_color="transparent")
+        hdr.pack(fill="x", padx=22, pady=(24, 0))
+        ctk.CTkLabel(hdr, text="●", font=SMALL, text_color=ACCENT, width=14).pack(side="left", padx=(0, 6))
+        ctk.CTkLabel(hdr, text="ACTIVIDAD", font=EYEBROW, text_color=TXT3).pack(side="left")
+        self.lbl_status = ctk.CTkLabel(act, text="Listo.", font=H2, text_color=TXT, anchor="w",
+                                       justify="left", wraplength=290)
+        self.lbl_status.pack(fill="x", padx=22, pady=(8, 12))
+        self.prog = ctk.CTkProgressBar(act, height=8, corner_radius=4, fg_color=CARD_HI,
+                                       progress_color=ACCENT)
+        self.prog.pack(fill="x", padx=22, pady=(0, 22))
         self.prog.set(0)
-        self.txt = ctk.CTkTextbox(bottom, height=130, font=("Consolas", 11), state="disabled")
-        self.txt.grid(row=1, column=0, sticky="ew", padx=12, pady=(0, 12))
+        ctk.CTkLabel(act, text="REGISTRO", font=EYEBROW, text_color=TXT3,
+                     anchor="w").pack(fill="x", padx=22, pady=(0, 8))
+        self.txt = ctk.CTkTextbox(act, font=MONO, state="disabled", wrap="word",
+                                  fg_color=FIELD, text_color=TXT2, border_width=1,
+                                  border_color=BORDER, corner_radius=12,
+                                  scrollbar_button_color=BORDER_HI,
+                                  scrollbar_button_hover_color=TXT3)
+        self.txt.pack(fill="both", expand=True, padx=18, pady=(0, 10))
+        ctk.CTkLabel(act, text="Copia en ~/.win2prox/win2prox.log", font=SMALL, text_color=TXT3,
+                     anchor="w").pack(fill="x", padx=22, pady=(0, 16))
+
         self._prog_last_ui = 0.0
         self._logfile = Path.home() / ".win2prox" / "win2prox.log"
         try:
@@ -176,9 +374,57 @@ class App(ctk.CTk):
             if i == n:
                 f.tkraise()
         for i, b in enumerate(self.nav_btns):
-            b.configure(fg_color=("gray80", "gray20") if i == n else "transparent")
+            if i < n:
+                b.configure(text="✓", fg_color=OK_SOFT, border_color=OK, text_color=OK,
+                            hover_color=OK_SOFT)
+            elif i == n:
+                b.configure(text=str(i + 1), fg_color=ACCENT, border_color=ACCENT,
+                            text_color="#ffffff", hover_color=ACCENT_HOVER)
+            else:
+                b.configure(text=str(i + 1), fg_color="transparent", border_color=BORDER_HI,
+                            text_color=TXT3, hover_color=HOVER)
+        for i, t in enumerate(getattr(self, "_step_titles", [])):
+            t.configure(text_color=TXT if i == n else (TXT2 if i < n else TXT3))
+        for i, ln in enumerate(getattr(self, "_step_links", [])):
+            ln.configure(fg_color=OK if i < n else BORDER_HI)
         if n == 2:
             self._refresh_src_label()
+
+    def _quit_app(self):
+        """Cierra la app; si hay una tarea en marcha, pide confirmación antes."""
+        busy = False
+        try:
+            busy = str(self.btn_go.cget("state")) == "disabled"
+        except Exception:
+            pass
+        if busy and not messagebox.askyesno(
+                "Win2Prox",
+                "Hay una tarea en curso. Si sales ahora se interrumpirá.\n\n¿Salir igualmente?",
+                icon="warning"):
+            return
+        self.destroy()
+
+    def _paint_glow(self):
+        c = self._glow
+        try:
+            w = max(1, c.winfo_width())
+        except Exception:
+            return
+        c.delete("all")
+        stops = [(0.0, ACCENT), (0.5, ACCENT_2), (1.0, BG)]
+
+        def rgb(s):
+            return tuple(int(s[k:k + 2], 16) for k in (1, 3, 5))
+        col = ACCENT
+        for x in range(0, w, 4):
+            t = x / w
+            for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+                if t0 <= t <= t1:
+                    k = (t - t0) / (t1 - t0)
+                    a, b = rgb(c0), rgb(c1)
+                    col = "#%02x%02x%02x" % tuple(int(a[j] + (b[j] - a[j]) * k) for j in range(3))
+                    break
+            c.create_rectangle(x, 0, x + 4, 4, outline="", fill=col)
 
     # ================= log / progreso =================
     def log(self, msg: str):
@@ -306,8 +552,9 @@ class App(ctk.CTk):
 
     def run_bg(self, fn, ok_msg="Hecho."):
         fname = getattr(fn, "__name__", "tarea")
-        self.log(f">> Iniciando {fname} ...")
-        self.set_status(f"Trabajando: {fname} ...")
+        what = TASK_LABELS.get(fname, "Trabajando")
+        self.log(f"▶ {what}…")
+        self.set_status(f"{what}…")
         try:
             self.after(0, self._indet_start)
         except Exception:
@@ -352,64 +599,167 @@ class App(ctk.CTk):
                 pass
 
     # ================= helpers UI =================
-    def _card_title(self, parent, title: str, desc: str):
-        ctk.CTkLabel(parent, text=title, font=TITLE, anchor="w").pack(anchor="w", padx=18, pady=(16, 2))
-        ctk.CTkLabel(parent, text=desc, font=HINT, text_color="gray65",
-                     anchor="w", wraplength=760, justify="left").pack(anchor="w", padx=18, pady=(0, 10))
+    def _btn(self, parent, text: str, icon_name: str, style: dict, icon_color: str | None = None,
+             fallback: str = "", **kw):
+        ic = icon(icon_name, 16, icon_color or style.get("text_color", TXT)) if icon_name else None
+        if ic is None and not text:
+            text = fallback
+        opts = {"compound": "left", **style, **kw}
+        return ctk.CTkButton(parent, text=text, image=ic, **opts)
 
-    def _field(self, parent, label: str, row: int, width: int = 260, show: str = ""):
-        ctk.CTkLabel(parent, text=label, font=BODY).grid(row=row, column=0, sticky="w", padx=(18, 8), pady=5)
-        e = ctk.CTkEntry(parent, width=width, show=show, font=BODY)
-        e.grid(row=row, column=1, sticky="w", padx=8, pady=5)
-        return e
+    def _hero(self, parent, step: int, icon_name: str, title: str, subtitle: str, howto: list):
+        top = ctk.CTkFrame(parent, fg_color="transparent")
+        top.pack(fill="x")
+        ctk.CTkLabel(top, text="", image=icon(icon_name, 30, ACCENT), width=60, height=60,
+                     corner_radius=18, fg_color=ACCENT_SOFT).pack(side="left", padx=(0, 18))
+        txt = ctk.CTkFrame(top, fg_color="transparent")
+        txt.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(txt, text=f"PASO {step} DE 3", font=EYEBROW, text_color=ACCENT,
+                     anchor="w", height=16).pack(anchor="w")
+        ctk.CTkLabel(txt, text=title, font=H1, text_color=TXT, anchor="w", height=36).pack(anchor="w")
+        if subtitle:
+            ctk.CTkLabel(txt, text=subtitle, font=BODY, text_color=TXT2, anchor="w",
+                         height=18).pack(anchor="w")
+        if howto:
+            row = ctk.CTkFrame(parent, fg_color="transparent")
+            row.pack(fill="x", pady=(18, 0))
+            last = len(howto) - 1
+            for i, t in enumerate(howto):
+                row.grid_columnconfigure(i, weight=1, uniform="howto")
+                c = ctk.CTkFrame(row, fg_color=CARD, corner_radius=14, border_width=1, border_color=BORDER)
+                c.grid(row=0, column=i, sticky="nsew",
+                       padx=(0 if i == 0 else 6, 0 if i == last else 6))
+                ctk.CTkLabel(c, text=str(i + 1), font=EYEBROW, width=24, height=24, corner_radius=12,
+                             fg_color=ACCENT_SOFT, text_color=ACCENT).pack(side="left", anchor="n",
+                                                                           padx=(12, 10), pady=12)
+                ctk.CTkLabel(c, text=t, font=SMALL, text_color=TXT2, anchor="w", justify="left",
+                             wraplength=220).pack(side="left", fill="x", expand=True,
+                                                  padx=(0, 12), pady=12)
 
-    def _combo(self, parent, label: str, row: int, values, width: int = 260, col0: int = 0, col1: int = 1):
-        ctk.CTkLabel(parent, text=label, font=BODY).grid(row=row, column=col0, sticky="w", padx=(18, 8), pady=5)
-        c = ctk.CTkComboBox(parent, values=list(values), width=width, font=BODY)
+    def _card(self, parent, title: str, icon_name: str = "", subtitle: str = ""):
+        """Tarjeta con cabecera (icono + título). El contenido va en card.body."""
+        card = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
+        hd = ctk.CTkFrame(card, fg_color="transparent")
+        hd.pack(fill="x", padx=18, pady=(16, 4))
+        if icon_name:
+            ctk.CTkLabel(hd, text="", image=icon(icon_name, 18, ACCENT), width=32, height=32,
+                         corner_radius=10, fg_color=ACCENT_SOFT).pack(side="left", padx=(0, 12))
+        tt = ctk.CTkFrame(hd, fg_color="transparent")
+        tt.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(tt, text=title, font=H3, text_color=TXT, anchor="w", height=20).pack(anchor="w")
+        if subtitle:
+            ctk.CTkLabel(tt, text=subtitle, font=SMALL, text_color=TXT3, anchor="w",
+                         justify="left", height=16).pack(anchor="w")
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=12, pady=(6, 14))
+        card.body = body
+        return card
+
+    def _ff(self, parent, label: str, row: int, col: int, make, colspan: int = 1):
+        """Campo con la etiqueta encima (estilo formulario moderno)."""
+        box = ctk.CTkFrame(parent, fg_color="transparent")
+        box.grid(row=row, column=col, columnspan=colspan, sticky="ew", padx=6, pady=4)
+        ctk.CTkLabel(box, text=label, font=SMALL, text_color=TXT2, anchor="w",
+                     height=18).pack(fill="x", padx=2, pady=(0, 4))
+        w = make(box)
+        w.pack(fill="x")
+        return w
+
+    def _mkcombo(self, parent, values, **kw):
+        c = ctk.CTkComboBox(parent, values=list(values), **{**COMBO, **kw})
         _readonly(c)
-        c.grid(row=row, column=col1, sticky="w", padx=8, pady=5)
         return c
+
+    def _actionbar(self, parent):
+        bar = ctk.CTkFrame(parent, fg_color="transparent")
+        bar.pack(side="bottom", fill="x", pady=(16, 0))
+        return bar
+
+    def _empty_state(self, parent, icon_name: str, title: str, sub: str):
+        box = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
+        box.pack(fill="x", padx=2, pady=4)
+        ctk.CTkLabel(box, text="", image=icon(icon_name, 36, TXT3)).pack(pady=(34, 8))
+        ctk.CTkLabel(box, text=title, font=H3, text_color=TXT).pack()
+        ctk.CTkLabel(box, text=sub, font=SMALL, text_color=TXT3).pack(pady=(2, 34))
+
+    def _paint_disk_badges(self):
+        order = 0
+        for r in getattr(self, "_disk_rows", []):
+            b, fr = r.get("badge"), r.get("frame")
+            if b is None or fr is None:
+                continue
+            try:
+                if r["var"].get():
+                    order += 1
+                    if order == 1:
+                        b.configure(text="  ARRANQUE  ", fg_color=OK_SOFT, text_color=OK)
+                    else:
+                        b.configure(text=f"  DISCO {order}  ", fg_color=ACCENT_SOFT, text_color=ACCENT)
+                    fr.configure(border_color=ACCENT_LINE)
+                else:
+                    b.configure(text="", fg_color="transparent")
+                    fr.configure(border_color=BORDER)
+            except Exception:
+                pass
+
+    def _paint_mode_tiles(self):
+        cur = self.var_mode.get()
+        for val, t in getattr(self, "_mode_tiles", {}).items():
+            try:
+                t.configure(border_color=ACCENT if val == cur else BORDER,
+                            fg_color=ACCENT_SOFT if val == cur else FIELD)
+            except Exception:
+                pass
 
     # ================= Paso 1 =================
     def _build_f1(self):
-        self._card_title(self.f1, "①  Discos de este PC",
-                         "Qué hacer aquí:\n"
-                         "1.º Pulsa «Escanear discos».\n"
-                         "2.º Marca los discos a llevar a Proxmox (el primero marcado es el que arranca).\n"
-                         "3.º Usa ▲▼ para ordenar. El botón «Exportar» solo usa el primero (modo fichero).\n"
-                         "(Este fichero solo hace falta si en el paso 3 desactivas el envío directo.)")
-        bar = ctk.CTkFrame(self.f1, fg_color="transparent")
-        bar.pack(fill="x", padx=6, pady=4)
-        self.btn_scan = ctk.CTkButton(bar, text="🔍  Escanear discos", width=180, height=36,
-                                      command=lambda: self.run_bg(self.do_scan, ""))
-        self.btn_scan.pack(side="left", padx=12)
-        self.lbl_fw = ctk.CTkLabel(bar, text="Firmware: ?", font=SUBTITLE)
-        self.lbl_fw.pack(side="left", padx=16)
+        p = self.f1
+        self._hero(p, 1, "drive", "Discos de este PC",
+                   "Elige qué discos físicos se llevan a Proxmox y en qué orden.",
+                   ["Pulsa «Escanear discos».",
+                    "Marca los discos a llevar a Proxmox (el primero marcado es el que arranca).",
+                    "Usa ▲▼ para ordenar. El botón «Exportar» solo usa el primero (modo fichero)."])
+        bar = self._actionbar(p)
+        ctk.CTkLabel(bar, text="  Consejo: ejecuta la app como Administrador para poder leer el disco en uso.",
+                     image=icon("shield", 14, TXT3), compound="left", font=SMALL,
+                     text_color=TXT3).pack(side="left")
+        self._btn(bar, "Siguiente: Proxmox", "fwd", BTN_PRIMARY, compound="right", width=200,
+                  command=lambda: self.show_step(1)).pack(side="right")
 
-        grid = ctk.CTkFrame(self.f1, fg_color="transparent")
-        grid.pack(fill="x", padx=6, pady=6)
-        grid.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(grid, text="Discos a llevar", font=BODY).grid(row=0, column=0, sticky="nw", padx=(18, 8), pady=6)
-        self.disk_list = ctk.CTkScrollableFrame(grid, height=120, fg_color="transparent")
-        self.disk_list.grid(row=0, column=1, sticky="ew", padx=8, pady=6)
-        self._disk_rows: list[dict] = []
-        ctk.CTkLabel(self.disk_list, text="(pulsa Escanear discos)", font=BODY,
-                     text_color="gray60").pack(anchor="w", padx=4, pady=4)
-        ctk.CTkLabel(grid, text="Guardar como", font=BODY).grid(row=1, column=0, sticky="w", padx=(18, 8), pady=6)
-        rowf = ctk.CTkFrame(grid, fg_color="transparent")
-        rowf.grid(row=1, column=1, sticky="ew", padx=8, pady=6)
-        rowf.grid_columnconfigure(0, weight=1)
-        self.ent_qcow2 = ctk.CTkEntry(rowf, font=BODY)
+        tools = ctk.CTkFrame(p, fg_color="transparent")
+        tools.pack(fill="x", pady=(20, 10))
+        self.btn_scan = self._btn(tools, "Escanear discos", "search", BTN_PRIMARY, width=190,
+                                  command=lambda: self.run_bg(self.do_scan, ""))
+        self.btn_scan.pack(side="left")
+        fw_chip = ctk.CTkFrame(tools, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+        fw_chip.pack(side="left", padx=12)
+        ctk.CTkLabel(fw_chip, text="", image=icon("pc", 16, TXT2), width=20).pack(side="left", padx=(14, 8), pady=7)
+        self.lbl_fw = ctk.CTkLabel(fw_chip, text="Firmware: ?", font=H3, text_color=TXT2)
+        self.lbl_fw.pack(side="left", padx=(0, 16), pady=7)
+
+        exp = self._card(p, "Exportar a un fichero (opcional)", "save",
+                         "Este fichero solo hace falta si en el paso 3 desactivas el envío directo.")
+        exp.pack(side="bottom", fill="x", pady=(12, 0))
+        row = ctk.CTkFrame(exp.body, fg_color="transparent")
+        row.pack(fill="x", padx=6)
+        row.grid_columnconfigure(0, weight=1)
+        self.ent_qcow2 = ctk.CTkEntry(row, **ENTRY)
         self.ent_qcow2.insert(0, str(Path.home() / "win2prox-disk.qcow2"))
         self.ent_qcow2.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-        ctk.CTkButton(rowf, text="…", width=44, command=self.pick_qcow2).grid(row=0, column=1)
+        self._btn(row, "", "folder", BTN_GHOST, fallback="…", width=44, height=38,
+                  command=self.pick_qcow2).grid(row=0, column=1, padx=(0, 8))
+        self.btn_capture = self._btn(row, "Exportar el disco elegido a un fichero", "download",
+                                     BTN_GHOST, height=38,
+                                     command=lambda: self.run_bg(self.do_capture, "Fichero listo."))
+        self.btn_capture.grid(row=0, column=2)
 
-        self.btn_capture = ctk.CTkButton(self.f1, text="⬇  Exportar el disco elegido a un fichero", height=44,
-                                         font=SUBTITLE,
-                                         command=lambda: self.run_bg(self.do_capture, "Fichero listo."))
-        self.btn_capture.pack(fill="x", padx=18, pady=14)
-        ctk.CTkLabel(self.f1, text="Consejo: ejecuta la app como Administrador para poder leer el disco en uso.",
-                     font=HINT, text_color="gray60").pack(anchor="w", padx=18, pady=(0, 16))
+        self.disk_list = ctk.CTkScrollableFrame(p, fg_color="transparent",
+                                                scrollbar_button_color=BORDER_HI,
+                                                scrollbar_button_hover_color=TXT3)
+        self.disk_list.pack(fill="both", expand=True)
+        self._disk_rows: list[dict] = []
+        self._empty_state(self.disk_list, "drive", "Aún no se han escaneado los discos",
+                          "Pulsa «Escanear discos» para ver los discos de este PC.")
 
     def pick_qcow2(self):
         p = filedialog.asksaveasfilename(defaultextension=".qcow2", filetypes=[("qcow2", "*.qcow2")])
@@ -437,7 +787,7 @@ class App(ctk.CTk):
             for r in rows:
                 r["frame"].pack_forget()
             for r in rows:
-                r["frame"].pack(fill="x", padx=2, pady=1)
+                r["frame"].pack(fill="x", padx=2, pady=4)
             self._refresh_src_label()
 
     def do_scan(self):
@@ -467,30 +817,47 @@ class App(ctk.CTk):
             self.lbl_srcdisks.configure(text=txt)
         except Exception:
             pass
+        self._paint_disk_badges()
 
     def _fill_disks(self, disks):
         self._disk_map = {}
         for w in list(self.disk_list.winfo_children()):
             w.destroy()
         self._disk_rows = []
+        up_ic, down_ic, drive_ic = icon("up", 14, TXT2), icon("down", 14, TXT2), icon("drive", 20, ACCENT)
         for i, d in enumerate(disks):
             lbl = f"Disk {d.number} · {d.friendly} · {d.size_bytes/1024**3:.0f} GB [{d.partition_style}]"
             self._disk_map[lbl] = d.number
             self.log(f"  {lbl}")
-            row = ctk.CTkFrame(self.disk_list, fg_color="transparent")
-            row.pack(fill="x", padx=2, pady=1)
+            row = ctk.CTkFrame(self.disk_list, fg_color=CARD, corner_radius=14,
+                               border_width=1, border_color=BORDER)
+            row.pack(fill="x", padx=2, pady=4)
             var = tk.BooleanVar(value=(i == 0))
-            ctk.CTkCheckBox(row, text=lbl, variable=var, font=BODY,
-                            command=self._refresh_src_label).pack(side="left", fill="x", expand=True)
+            ctk.CTkCheckBox(row, text="", variable=var, width=24, command=self._refresh_src_label,
+                            **CHECK).pack(side="left", padx=(18, 4), pady=16)
+            ctk.CTkLabel(row, text="", image=drive_ic, width=42, height=42, corner_radius=12,
+                         fg_color=ACCENT_SOFT).pack(side="left", padx=(4, 14))
+            info = ctk.CTkFrame(row, fg_color="transparent")
+            info.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(info, text=d.friendly or f"Disk {d.number}", font=H3, text_color=TXT,
+                         anchor="w", height=20).pack(anchor="w")
+            ctk.CTkLabel(info, text=f"Disk {d.number}  ·  {d.size_bytes/1024**3:.0f} GB  ·  {d.partition_style}",
+                         font=SMALL, text_color=TXT3, anchor="w", height=16).pack(anchor="w")
             entry = {"var": var, "num": d.number, "frame": row}
-            ctk.CTkButton(row, text="▲", width=34, fg_color="gray30",
-                          command=lambda e=entry: self._move_disk(e, -1)).pack(side="left", padx=2)
-            ctk.CTkButton(row, text="▼", width=34, fg_color="gray30",
-                          command=lambda e=entry: self._move_disk(e, +1)).pack(side="left", padx=2)
+            ctk.CTkButton(row, text="" if down_ic else "▼", image=down_ic, width=34,
+                          command=lambda e=entry: self._move_disk(e, +1),
+                          **BTN_MINI).pack(side="right", padx=(4, 16))
+            ctk.CTkButton(row, text="" if up_ic else "▲", image=up_ic, width=34,
+                          command=lambda e=entry: self._move_disk(e, -1),
+                          **BTN_MINI).pack(side="right", padx=4)
+            badge = ctk.CTkLabel(row, text="", font=EYEBROW, height=24, corner_radius=12,
+                                 fg_color="transparent", text_color=TXT3)
+            badge.pack(side="right", padx=12)
+            entry["badge"] = badge
             self._disk_rows.append(entry)
         if not disks:
-            ctk.CTkLabel(self.disk_list, text="(sin discos)", font=BODY,
-                         text_color="gray60").pack(anchor="w", padx=4, pady=4)
+            self._empty_state(self.disk_list, "drive", "Sin discos",
+                              "Get-Disk no devolvió discos. Ejecuta como Administrador.")
         self._refresh_src_label()
 
     def do_capture(self):
@@ -507,52 +874,83 @@ class App(ctk.CTk):
 
     # ================= Paso 2 =================
     def _build_f2(self):
-        self._card_title(self.f2, "②  Conexión con Proxmox",
-                         "Qué hacer aquí:\n"
-                         "1.º Escribe la dirección de tu Proxmox, el usuario y su contraseña.\n"
-                         "2.º Si tu cuenta pide código de doble factor, escríbelo (usa el de SSH si es otro distinto).\n"
-                         "3.º Pulsa «Conectar» y comprueba que aparecen tus nodos.")
-        scroll = ctk.CTkScrollableFrame(self.f2, fg_color="transparent", height=340)
-        scroll.pack(fill="both", expand=True, padx=6, pady=4)
-        scroll.grid_columnconfigure(1, weight=1)
-        g = ctk.CTkFrame(scroll, fg_color="transparent")
-        g.pack(fill="x")
-        g.grid_columnconfigure(1, weight=1)
-        self.e_host = self._field(g, "Dirección del Proxmox", 0)
-        self.e_port = self._field(g, "Puerto", 1, width=120)
-        self.e_port.insert(0, "8006")
-        self.e_user = self._field(g, "Usuario", 2)
+        p = self.f2
+        self._hero(p, 2, "server", "Conexión con Proxmox",
+                   "Credenciales del servidor Proxmox VE de destino.",
+                   ["Escribe la dirección de tu Proxmox, el usuario y su contraseña.",
+                    "Si tu cuenta pide código de doble factor, escríbelo (usa el de SSH si es otro distinto).",
+                    "Pulsa «Conectar» y comprueba que aparecen tus nodos."])
+        bar = self._actionbar(p)
+        self._btn(bar, "Atrás", "back", BTN_GHOST, width=110,
+                  command=lambda: self.show_step(0)).pack(side="left")
+        self._btn(bar, "Siguiente: Crear máquina", "fwd", BTN_PRIMARY, compound="right", width=240,
+                  command=lambda: self.show_step(2)).pack(side="right")
+
+        tip = ctk.CTkLabel(p, text="  ¿Tu doble factor es una llave USB? Entonces no uses código: crea un Token en Datacenter → Permissions → API Tokens y pégalo arriba.",
+                           image=icon("info", 14, TXT3), compound="left", font=SMALL,
+                           text_color=TXT3, anchor="w", justify="left", wraplength=840)
+        tip.pack(side="bottom", fill="x", pady=(10, 0))
+        con = ctk.CTkFrame(p, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
+        con.pack(side="bottom", fill="x", pady=(12, 0))
+        self.btn_connect = self._btn(con, "Conectar", "link", BTN_PRIMARY, width=160,
+                                     command=lambda: self.run_bg(self.do_connect, "Conectado a Proxmox."))
+        self.btn_connect.pack(side="left", padx=(14, 10), pady=14)
+        self.btn_diag = self._btn(con, "Comprobar doble factor y hora", "diag", BTN_GHOST,
+                                  command=lambda: self.run_bg(self.do_diag_tfa, ""))
+        self.btn_diag.pack(side="left", pady=14)
+        self.lbl_nodes = ctk.CTkLabel(con, text="Nodos: —", font=H3, text_color=TXT2)
+        self.lbl_nodes.pack(side="right", padx=(0, 18))
+        ctk.CTkLabel(con, text="", image=icon("server", 16, TXT2), width=20).pack(side="right", padx=(0, 8))
+
+        grid = ctk.CTkFrame(p, fg_color="transparent")
+        grid.pack(fill="both", expand=True, pady=(16, 0))
+        grid.grid_columnconfigure((0, 1), weight=1, uniform="f2")
+        grid.grid_rowconfigure(0, weight=1)
+
+        def E(par):
+            return ctk.CTkEntry(par, **ENTRY)
+
+        def S(par):
+            return ctk.CTkEntry(par, show="•", **ENTRY)
+
+        acc = self._card(grid, "Cuenta", "lock", "Usuario de Proxmox (cuenta pam, normalmente root).")
+        acc.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        b = acc.body
+        b.grid_columnconfigure((0, 1), weight=1, uniform="acc")
+        self.e_host = self._ff(b, "Dirección del Proxmox", 0, 0,
+                               lambda par: ctk.CTkEntry(par, placeholder_text="IP o nombre, p. ej. 192.168.1.10",
+                                                        **ENTRY), colspan=2)
+        self.e_user = self._ff(b, "Usuario", 1, 0, E)
         self.e_user.insert(0, "root")
-        self.e_realm = self._field(g, "Tipo de cuenta", 3, width=120)
+        self.e_port = self._ff(b, "Puerto", 1, 1, E)
+        self.e_port.insert(0, "8006")
+        self.e_pass = self._ff(b, "Contraseña", 2, 0, S)
+        self.e_otp = self._ff(b, "Código doble factor", 2, 1, E)
+        # Tipo de cuenta: siempre "pam" (campo oculto; la lógica de conexión lo sigue leyendo).
+        self.e_realm = ctk.CTkEntry(b, **ENTRY)
         self.e_realm.insert(0, "pam")
-        self.e_pass = self._field(g, "Contraseña", 4, show="•")
-        self.e_otp = self._field(g, "Código doble factor", 5, width=160)
-        self.e_tokid = self._field(g, "Token (nombre, opcional)", 6)
-        self.e_toksec = self._field(g, "Token (clave, opcional)", 7, show="•")
-        self.e_sshport = self._field(g, "Puerto SSH", 8, width=120)
+
+        adv = self._card(grid, "Avanzado (opcional)", "key",
+                         "Token: solo si tu doble factor es una llave USB. SSH: si usa otro puerto o código.")
+        adv.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        b = adv.body
+        b.grid_columnconfigure((0, 1), weight=1, uniform="adv")
+        self.e_tokid = self._ff(b, "Token de API · ID", 0, 0,
+                                lambda par: ctk.CTkEntry(par, placeholder_text="p. ej. win2prox", **ENTRY))
+        self.e_toksec = self._ff(b, "Token de API · secreto", 0, 1, S)
+        self.e_sshport = self._ff(b, "Puerto SSH", 1, 0, E)
         self.e_sshport.insert(0, "22")
-        self.e_sshotp = self._field(g, "Código SSH (si su SSH pide otro distinto al web)", 9, width=160)
-
-        opts = ctk.CTkFrame(scroll, fg_color="transparent")
-        opts.pack(fill="x", padx=18, pady=4)
+        self.e_sshotp = self._ff(b, "Código doble factor SSH", 2, 0,
+                                 lambda par: ctk.CTkEntry(par, placeholder_text="Solo si el SSH pide un código distinto al de la web",
+                                                          **ENTRY), colspan=2)
+        sw = ctk.CTkFrame(b, fg_color="transparent")
+        sw.grid(row=3, column=0, columnspan=2, sticky="ew", padx=6, pady=(12, 0))
         self.var_show = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(opts, text="Mostrar secretos", variable=self.var_show,
-                        command=self._toggle_show).pack(side="left", padx=(0, 18))
+        ctk.CTkSwitch(sw, text="Mostrar secretos", variable=self.var_show,
+                      command=self._toggle_show, **SWITCH).pack(anchor="w", pady=4)
         self.var_ssl = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(opts, text="Comprobar certificado (déjalo sin marcar)", variable=self.var_ssl).pack(side="left")
-
-        btns = ctk.CTkFrame(self.f2, fg_color="transparent")
-        btns.pack(fill="x", padx=18, pady=12)
-        self.btn_connect = ctk.CTkButton(btns, text="🔌  Conectar", height=40, font=SUBTITLE,
-                                         command=lambda: self.run_bg(self.do_connect, "Conectado a Proxmox."))
-        self.btn_connect.pack(side="left", padx=(0, 10))
-        self.btn_diag = ctk.CTkButton(btns, text="🩺  Comprobar doble factor y hora", height=40, fg_color="gray30",
-                                      command=lambda: self.run_bg(self.do_diag_tfa, ""))
-        self.btn_diag.pack(side="left")
-        self.lbl_nodes = ctk.CTkLabel(btns, text="Nodos: —", font=BODY)
-        self.lbl_nodes.pack(side="left", padx=16)
-        ctk.CTkLabel(self.f2, text="¿Tu doble factor es una llave USB? Entonces no uses código: crea un Token en Datacenter → Permissions → API Tokens y pégalo arriba.",
-                     font=HINT, text_color="gray60", wraplength=760, justify="left").pack(anchor="w", padx=18, pady=(0, 14))
+        ctk.CTkSwitch(sw, text="Comprobar certificado (déjalo sin marcar)",
+                      variable=self.var_ssl, **SWITCH).pack(anchor="w", pady=4)
 
     def _toggle_show(self):
         s = "" if self.var_show.get() else "•"
@@ -599,7 +997,7 @@ class App(ctk.CTk):
     def _after_connect(self, names):
         self.lbl_nodes.configure(text="Nodos: " + ", ".join(names))
         try:
-            self.lbl_side_status.configure(text="● conectado", text_color="#3fb950")
+            self.lbl_side_status.configure(text="● conectado", text_color=OK)
             self.lbl_side_node.configure(text=", ".join(names))
         except Exception:
             pass
@@ -648,51 +1046,67 @@ class App(ctk.CTk):
 
     # ================= Paso 3 =================
     def _build_f3(self):
-        self._card_title(self.f3, "③  Crear la máquina y copiar el disco",
-                         "Qué hacer aquí:\n"
-                         "1.º Elige dónde se creará la máquina, su nombre y su potencia (CPU y memoria).\n"
-                         "   Los discos a copiar se marcan en el paso 1 (el primero arranca).\n"
-                         "2.º Elige el modo: directo rápido (recomendado) o fichero si ya exportaste en el paso 1.\n"
-                         "3.º Pulsa «Crear y copiar» y espera a que termine.")
-        scroll = ctk.CTkScrollableFrame(self.f3, fg_color="transparent", height=380)
-        scroll.pack(fill="both", expand=True, padx=6, pady=4)
-        scroll.grid_columnconfigure(1, weight=1)
-        scroll.grid_columnconfigure(3, weight=1)
+        p = self.f3
+        self._hero(p, 3, "vm", "Crear la máquina y copiar el disco",
+                   "Configura la VM de destino y lanza la migración.",
+                   ["Elige dónde se creará la máquina, su nombre y su potencia (CPU y memoria). "
+                    "Los discos a copiar se marcan en el paso 1 (el primero arranca).",
+                    "Elige el modo: directo rápido (recomendado) o fichero si ya exportaste en el paso 1.",
+                    "Pulsa «Crear y copiar» y espera a que termine."])
+        bar = self._actionbar(p)
+        self._btn(bar, "Atrás", "back", BTN_GHOST, width=110,
+                  command=lambda: self.show_step(1)).pack(side="left")
+        self.btn_refresh_pve = self._btn(bar, "Actualizar datos", "refresh", BTN_GHOST, width=180,
+                                         command=lambda: self.run_bg(self.refresh_pve_lists, ""))
+        self.btn_refresh_pve.pack(side="left", padx=10)
+        self.btn_go = self._btn(bar, "Crear y copiar", "play", BTN_CTA, icon_color="#1b1207", width=260,
+                                command=lambda: self.run_bg(self.do_full_migrate, "¡Listo! Máquina creada. 🎉"))
+        self.btn_go.pack(side="right")
 
-        ctk.CTkLabel(scroll, text="Destino", font=SUBTITLE).grid(row=0, column=0, columnspan=4, sticky="w", padx=18, pady=(8, 2))
+        scroll = ctk.CTkScrollableFrame(p, fg_color="transparent",
+                                        scrollbar_button_color=BORDER_HI,
+                                        scrollbar_button_hover_color=TXT3)
+        scroll.pack(fill="both", expand=True, pady=(16, 0))
+        grid = ctk.CTkFrame(scroll, fg_color="transparent")
+        grid.pack(fill="x", padx=(0, 8))
+        grid.grid_columnconfigure((0, 1), weight=1, uniform="f3")
+
+        def E(par):
+            return ctk.CTkEntry(par, **ENTRY)
+
+        # ---- Destino ----
+        dst = self._card(grid, "Destino", "globe")
+        dst.grid(row=0, column=0, sticky="nsew", padx=(0, 7), pady=(0, 14))
+        b = dst.body
+        b.grid_columnconfigure((0, 1), weight=1, uniform="dst")
         self.e_node_val = tk.StringVar()
-        ctk.CTkLabel(scroll, text="Nodo", font=BODY).grid(row=1, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_node = ctk.CTkComboBox(scroll, variable=self.e_node_val, values=[], width=220, font=BODY)
-        _readonly(self.cb_node)
-        self.cb_node.grid(row=1, column=1, sticky="w", padx=8, pady=5)
+        self.cb_node = self._ff(b, "Nodo", 0, 0,
+                                lambda par: self._mkcombo(par, [], variable=self.e_node_val))
         self.cb_node.bind("<<ComboboxSelected>>", lambda e: self.run_bg(self.refresh_pve_lists, ""))
-        ctk.CTkLabel(scroll, text="Nº máquina", font=BODY).grid(row=1, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.e_vmid = ctk.CTkEntry(scroll, width=100, font=BODY)
-        self.e_vmid.grid(row=1, column=3, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Nombre", font=BODY).grid(row=2, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.e_name = ctk.CTkEntry(scroll, width=220, font=BODY)
+        self.e_vmid = self._ff(b, "Nº máquina", 0, 1, E)
+        self.e_name = self._ff(b, "Nombre", 1, 0, E)
         self.e_name.insert(0, "win-migrada")
-        self.e_name.grid(row=2, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Red local", font=BODY).grid(row=2, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.cb_bridge = ctk.CTkComboBox(scroll, values=[], width=140, font=BODY)
-        _readonly(self.cb_bridge)
-        self.cb_bridge.grid(row=2, column=3, sticky="w", padx=8, pady=5)
+        self.cb_bridge = self._ff(b, "Red local", 1, 1, lambda par: self._mkcombo(par, []))
+        self.cb_bridge.set("")
 
-        ctk.CTkLabel(scroll, text="Dónde se guarda", font=SUBTITLE).grid(row=3, column=0, columnspan=4, sticky="w", padx=18, pady=(10, 2))
-        ctk.CTkLabel(scroll, text="Almacén de la máquina", font=BODY).grid(row=4, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_storage = ctk.CTkComboBox(scroll, values=[], width=220, font=BODY)
-        _readonly(self.cb_storage)
-        self.cb_storage.grid(row=4, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Almacén temporal", font=BODY).grid(row=4, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.cb_tmp = ctk.CTkComboBox(scroll, values=[], width=300, font=BODY)
-        _readonly(self.cb_tmp)
-        self.cb_tmp.grid(row=4, column=3, sticky="w", padx=8, pady=5)
+        # ---- Almacenamiento ----
+        sto = self._card(grid, "Dónde se guarda", "storage")
+        sto.grid(row=0, column=1, sticky="nsew", padx=(7, 0), pady=(0, 14))
+        b = sto.body
+        b.grid_columnconfigure(0, weight=1)
+        self.cb_storage = self._ff(b, "Almacén de la máquina", 0, 0, lambda par: self._mkcombo(par, []))
+        self.cb_storage.set("")
+        self.cb_tmp = self._ff(b, "Almacén temporal", 1, 0, lambda par: self._mkcombo(par, []))
+        self.cb_tmp.set("")
 
-        ctk.CTkLabel(scroll, text="Potencia", font=SUBTITLE).grid(row=5, column=0, columnspan=4, sticky="w", padx=18, pady=(10, 2))
-        self.e_sockets = self._f3entry(scroll, "Procesadores", 6, 0, "1")
-        self.e_cores = self._f3entry(scroll, "Núcleos por procesador", 6, 2, "2")
-        self.e_ram = self._f3entry(scroll, "Memoria (MB)", 7, 0, "4096")
-        ctk.CTkLabel(scroll, text="Tipo de CPU", font=BODY).grid(row=7, column=2, sticky="w", padx=(18, 8), pady=5)
+        # ---- Potencia y hardware ----
+        hw = self._card(grid, "Potencia y hardware", "cpu")
+        hw.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(0, 14))
+        b = hw.body
+        b.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="hw")
+        self.e_sockets = self._f3entry(b, "Procesadores", 0, 0, "1")
+        self.e_cores = self._f3entry(b, "Núcleos por procesador", 0, 1, "2")
+        self.e_ram = self._f3entry(b, "Memoria (MB)", 0, 2, "4096")
         import tkinter.ttk as _ttk
         _st = _ttk.Style()
         try:
@@ -700,20 +1114,28 @@ class App(ctk.CTk):
         except Exception:
             pass
         _st.configure("Dark.TCombobox",
-                      fieldbackground="#2b2b2b", background="#2b2b2b",
-                      foreground="white", arrowcolor="white",
-                      bordercolor="#3a3a3a", lightcolor="#2b2b2b",
-                      darkcolor="#2b2b2b", padding=4)
+                      fieldbackground=FIELD, background=FIELD,
+                      foreground=TXT, arrowcolor=TXT2,
+                      bordercolor=FIELD_BORDER, lightcolor=FIELD,
+                      darkcolor=FIELD, padding=8, arrowsize=14)
         _st.map("Dark.TCombobox",
-                fieldbackground=[("readonly", "#2b2b2b")],
-                foreground=[("readonly", "white")],
-                selectbackground=[("readonly", "#1f6aa5")],
-                selectforeground=[("readonly", "white")])
-        self.cb_cpu = _ttk.Combobox(scroll, values=["host"], width=24,
-                                    state="readonly", height=8,
-                                    style="Dark.TCombobox")
+                fieldbackground=[("readonly", FIELD)],
+                foreground=[("readonly", TXT)],
+                background=[("active", ACCENT_SOFT), ("pressed", ACCENT_SOFT)],
+                bordercolor=[("focus", ACCENT)],
+                selectbackground=[("readonly", FIELD)],
+                selectforeground=[("readonly", TXT)])
+        # Lista desplegable oscura (popdown de ttk)
+        self.option_add("*TCombobox*Listbox.background", CARD_HI)
+        self.option_add("*TCombobox*Listbox.foreground", TXT)
+        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+        self.option_add("*TCombobox*Listbox.font", TK_BODY)
+        self.cb_cpu = self._ff(b, "Tipo de CPU", 0, 3,
+                               lambda par: _ttk.Combobox(par, values=["host"], width=18,
+                                                         state="readonly", height=8,
+                                                         style="Dark.TCombobox", font=TK_BODY))
         self.cb_cpu.set("host")
-        self.cb_cpu.grid(row=7, column=3, sticky="w", padx=8, pady=5)
         # Etiquetas idénticas a Proxmox (Crear VM -> SO -> Microsoft Windows).
         self.OS_MAP = {
             "11/2022/2025": "win11",
@@ -724,71 +1146,75 @@ class App(ctk.CTk):
             "XP/2003": "wxp",
             "2000": "w2k",
         }
-        self.cb_os = ctk.CTkComboBox(scroll, values=list(self.OS_MAP), width=170, font=BODY,
-                                     command=self._on_os_change)
-        _readonly(self.cb_os)
-        self.cb_os.set("11/2022/2025")
-        ctk.CTkLabel(scroll, text="Arranque", font=BODY).grid(row=8, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_bios = ctk.CTkComboBox(scroll, values=["ovmf", "seabios"], width=140, font=BODY)
-        _readonly(self.cb_bios)
+        self.cb_bios = self._ff(b, "Arranque", 1, 0, lambda par: self._mkcombo(par, ["ovmf", "seabios"]))
         self.cb_bios.set("ovmf")
-        self.cb_bios.grid(row=8, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Modelo", font=BODY).grid(row=8, column=2, sticky="w", padx=(18, 8), pady=5)
-        self.cb_machine = ctk.CTkComboBox(scroll, values=["q35", "i440fx"], width=140, font=BODY)
-        _readonly(self.cb_machine)
+        self.cb_machine = self._ff(b, "Modelo", 1, 1, lambda par: self._mkcombo(par, ["q35", "i440fx"]))
         self.cb_machine.set("q35")
-        self.cb_machine.grid(row=8, column=3, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Sistema", font=BODY).grid(row=9, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_os.grid(row=9, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Red", font=BODY).grid(row=10, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_net = ctk.CTkComboBox(scroll,
-                                       values=["virtio", "e1000", "vmxnet3", "rtl8139",
-                                               "ne2k_pci", "i82551", "i82557b", "i82559er", "pcnet"],
-                                       width=140, font=BODY)
-        _readonly(self.cb_net)
+        self.cb_os = self._ff(b, "Sistema", 1, 2,
+                              lambda par: self._mkcombo(par, list(self.OS_MAP), command=self._on_os_change))
+        self.cb_os.set("11/2022/2025")
+        self.cb_net = self._ff(b, "Red", 1, 3,
+                               lambda par: self._mkcombo(par, ["virtio", "e1000", "vmxnet3", "rtl8139",
+                                                               "ne2k_pci", "i82551", "i82557b",
+                                                               "i82559er", "pcnet"]))
         self.cb_net.set("virtio")
-        self.cb_net.grid(row=10, column=1, sticky="w", padx=8, pady=5)
+        sw = ctk.CTkFrame(b, fg_color="transparent")
+        sw.grid(row=2, column=0, columnspan=4, sticky="ew", padx=6, pady=(12, 0))
         self.var_tpm = tk.BooleanVar(value=True)
-        ctk.CTkCheckBox(scroll, text="Seguridad TPM (lo piden 11/2022/2025)", variable=self.var_tpm).grid(row=10, column=2, sticky="w", padx=18, pady=5)
+        ctk.CTkSwitch(sw, text="Seguridad TPM (lo piden 11/2022/2025)", variable=self.var_tpm,
+                      **SWITCH).pack(side="left", padx=(0, 32))
         self.var_start = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(scroll, text="Encender al terminar", variable=self.var_start).grid(row=10, column=3, sticky="w", padx=8, pady=5)
+        ctk.CTkSwitch(sw, text="Encender al terminar", variable=self.var_start,
+                      **SWITCH).pack(side="left")
 
-        ctk.CTkLabel(scroll, text="Origen del disco", font=SUBTITLE).grid(row=11, column=0, columnspan=4, sticky="w", padx=18, pady=(10, 2))
-        ctk.CTkLabel(scroll, text="Disco a copiar", font=BODY).grid(row=12, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.lbl_srcdisks = ctk.CTkLabel(scroll, text="(marca discos en paso 1)", font=BODY,
-                                         anchor="w", wraplength=640, justify="left")
-        self.lbl_srcdisks.grid(row=12, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Controladora disco", font=BODY).grid(row=13, column=0, sticky="w", padx=(18, 8), pady=5)
-        self.cb_scsihw = ctk.CTkComboBox(scroll,
-                                          values=["lsi", "lsi53c810", "virtio-scsi-pci",
-                                                  "virtio-scsi-single", "megasas", "pvscsi",
-                                                  "sata", "ide"],
-                                          width=170, font=BODY)
-        _readonly(self.cb_scsihw)
+        # ---- Origen del disco ----
+        src = self._card(grid, "Origen del disco", "drive")
+        src.grid(row=2, column=0, sticky="nsew", padx=(0, 7))
+        b = src.body
+        b.grid_columnconfigure(0, weight=1)
+        self.lbl_srcdisks = self._ff(b, "Disco a copiar", 0, 0,
+                                     lambda par: ctk.CTkLabel(par, text="(marca discos en paso 1)", font=H3,
+                                                              text_color=TXT, anchor="w", justify="left",
+                                                              wraplength=360, fg_color=FIELD,
+                                                              corner_radius=10, height=38, padx=12))
+        self.cb_scsihw = self._ff(b, "Controladora disco", 1, 0,
+                                  lambda par: self._mkcombo(par, ["lsi", "lsi53c810", "virtio-scsi-pci",
+                                                                  "virtio-scsi-single", "megasas", "pvscsi",
+                                                                  "sata", "ide"]))
         self.cb_scsihw.set("lsi")
-        self.cb_scsihw.grid(row=13, column=1, sticky="w", padx=8, pady=5)
-        ctk.CTkLabel(scroll, text="Fichero (solo modo clásico)", font=BODY).grid(row=14, column=0, sticky="w", padx=(18, 8), pady=5)
-        rowq = ctk.CTkFrame(scroll, fg_color="transparent")
-        rowq.grid(row=14, column=1, columnspan=3, sticky="ew", padx=8, pady=5)
-        rowq.grid_columnconfigure(0, weight=1)
-        self.e_localqcow2 = ctk.CTkEntry(rowq, font=BODY)
+        fq = self._ff(b, "Fichero (solo modo clásico)", 2, 0,
+                      lambda par: ctk.CTkFrame(par, fg_color="transparent"))
+        fq.grid_columnconfigure(0, weight=1)
+        self.e_localqcow2 = ctk.CTkEntry(fq, **ENTRY)
         self.e_localqcow2.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-        ctk.CTkButton(rowq, text="…", width=40, command=self.pick_local_qcow2).grid(row=0, column=1)
-        self.var_mode = tk.StringVar(value="ssh")
-        ctk.CTkLabel(scroll, text="Modo de copia", font=SUBTITLE).grid(row=15, column=0, columnspan=4, sticky="w", padx=18, pady=(8, 2))
-        ctk.CTkRadioButton(scroll, text="⚡ Directo SSH (rápido, recomendado)",
-                           variable=self.var_mode, value="ssh", font=BODY).grid(row=16, column=0, columnspan=4, sticky="w", padx=18, pady=3)
-        ctk.CTkRadioButton(scroll, text="💾 Fichero local (exportar en paso 1 y subir)",
-                           variable=self.var_mode, value="file", font=BODY).grid(row=17, column=0, columnspan=4, sticky="w", padx=18, pady=(3, 8))
+        self._btn(fq, "", "folder", BTN_GHOST, fallback="…", width=44, height=38,
+                  command=self.pick_local_qcow2).grid(row=0, column=1)
 
-        btns = ctk.CTkFrame(self.f3, fg_color="transparent")
-        btns.pack(fill="x", padx=18, pady=12)
-        self.btn_refresh_pve = ctk.CTkButton(btns, text="↻  Actualizar datos", width=170, height=40, fg_color="gray30",
-                                             command=lambda: self.run_bg(self.refresh_pve_lists, ""))
-        self.btn_refresh_pve.pack(side="left", padx=(0, 10))
-        self.btn_go = ctk.CTkButton(btns, text="🚀  Crear y copiar", height=44, font=SUBTITLE,
-                                    command=lambda: self.run_bg(self.do_full_migrate, "¡Listo! Máquina creada. 🎉"))
-        self.btn_go.pack(side="left", fill="x", expand=True)
+        # ---- Modo de copia ----
+        md = self._card(grid, "Modo de copia", "bolt")
+        md.grid(row=2, column=1, sticky="nsew", padx=(7, 0))
+        b = md.body
+        self.var_mode = tk.StringVar(value="ssh")
+        self._mode_tiles = {}
+        for val, ic, title, sub in (("ssh", "bolt", "Directo SSH", "Rápido, recomendado. Sin ficheros intermedios."),
+                                    ("file", "save", "Fichero local", "Exportar en paso 1 y subir.")):
+            t = ctk.CTkFrame(b, fg_color=FIELD, corner_radius=14, border_width=2, border_color=BORDER)
+            t.pack(fill="x", padx=6, pady=5)
+            ctk.CTkRadioButton(t, text="", variable=self.var_mode, value=val, width=22,
+                               **RADIO).pack(side="left", padx=(16, 2), pady=16)
+            ctk.CTkLabel(t, text="", image=icon(ic, 20, ACCENT), width=38, height=38,
+                         corner_radius=11, fg_color=CARD_HI).pack(side="left", padx=(2, 12))
+            tx = ctk.CTkFrame(t, fg_color="transparent")
+            tx.pack(side="left", fill="x", expand=True)
+            l1 = ctk.CTkLabel(tx, text=title, font=H3, text_color=TXT, anchor="w", height=20)
+            l1.pack(anchor="w")
+            l2 = ctk.CTkLabel(tx, text=sub, font=SMALL, text_color=TXT3, anchor="w", height=16)
+            l2.pack(anchor="w")
+            for w in (t, tx, l1, l2):
+                w.bind("<Button-1>", lambda e, v=val: self.var_mode.set(v))
+            self._mode_tiles[val] = t
+        self.var_mode.trace_add("write", lambda *a: self._paint_mode_tiles())
+        self._paint_mode_tiles()
 
     def _on_os_change(self, _choice):
         # Como Proxmox: la gama 11/2022/2025 espera TPM (arranque/BitLocker).
@@ -796,10 +1222,8 @@ class App(ctk.CTk):
             self.var_tpm.set(True)
 
     def _f3entry(self, parent, label, row, col, default, width=120):
-        ctk.CTkLabel(parent, text=label, font=BODY).grid(row=row, column=col, sticky="w", padx=(18, 8), pady=5)
-        e = ctk.CTkEntry(parent, width=width, font=BODY)
+        e = self._ff(parent, label, row, col, lambda par: ctk.CTkEntry(par, **ENTRY))
         e.insert(0, default)
-        e.grid(row=row, column=col + 1, sticky="w", padx=8, pady=5)
         return e
 
     def pick_local_qcow2(self):
