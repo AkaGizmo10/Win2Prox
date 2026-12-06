@@ -1,7 +1,7 @@
 name: Release Windows EXE
 
-# Compila Win2Prox.exe con PyInstaller (+ instalador Inno Setup si está disponible)
-# y lo publica como paquete descargable en la Release del repositorio.
+# Compila Win2Prox.exe con PyInstaller y lo publica como paquete descargable
+# en la Release del repositorio.
 #
 # - Push de un tag vX.Y.Z  -> compila, sube artefacto y publica Release.
 # - workflow_dispatch      -> compila y sube artefacto (sin Release, salvo tag).
@@ -104,36 +104,14 @@ jobs:
           $exe = Get-Item "dist\Win2Prox.exe"
           Write-Host ("EXE: {0} ({1:N1} MB) version {2}" -f $exe.Name, ($exe.Length / 1MB), $exe.VersionInfo.FileVersion)
 
-      - name: Crear instalador (Inno Setup)
-        shell: pwsh
-        run: |
-          $iscc = @(
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-          if (-not $iscc) {
-            Write-Warning "Inno Setup no encontrado en el runner; se publicara solo el EXE."
-            exit 0
-          }
-
-          & $iscc installer.iss
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fallo con codigo $LASTEXITCODE" }
-          if (-not (Test-Path "Output\Setup-Win2Prox.exe")) { throw "No se genero Output\Setup-Win2Prox.exe" }
-
       - name: Preparar artefactos
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item "dist\Win2Prox.exe" "release\Win2Prox.exe" -Force
 
-          if (Test-Path "Output\Setup-Win2Prox.exe") {
-            Copy-Item "Output\Setup-Win2Prox.exe" "release\Setup-Win2Prox.exe" -Force
-          }
-
-          Get-ChildItem "release\*.exe" | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
-          } | Set-Content "release\SHA256SUMS.txt" -Encoding ascii
+          "$((Get-FileHash "release\Win2Prox.exe" -Algorithm SHA256).Hash.ToLower())  Win2Prox.exe" |
+            Set-Content "release\SHA256SUMS.txt" -Encoding ascii
 
           Get-ChildItem release | Select-Object Name, Length | Format-Table -AutoSize
 
