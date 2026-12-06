@@ -35,6 +35,18 @@ pip install pyinstaller
 # (opcional) compila installer.iss con Inno Setup para un Setup-Win2Prox.exe
 ```
 
+## Publicar una versión (GitHub Actions)
+El workflow `.github/workflows/release.yml` compila `Win2Prox.exe` y el instalador en Windows y los publica en la **Release** del repositorio (con `SHA256SUMS.txt`).
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+- El tag `vX.Y.Z` fija la versión en `version_info.txt`, `installer.iss` y `src/proxvirt/__init__.py` durante la compilación (no se commitea).
+- También se puede lanzar a mano desde **Actions → Release Windows EXE → Run workflow** (en ese caso solo genera el artefacto, sin Release).
+- El instalador `Setup-Win2Prox.exe` se incluye si Inno Setup está disponible en el runner.
+
 `qemu-img.exe` se descarga solo al primer uso en `%USERPROFILE%\.win2prox\tools`.
 - qemu-img Windows: build Cloudbase (se descarga el zip automáticamente).
 

@@ -1,0 +1,168 @@
+name: Release Windows EXE
+
+# Compila Win2Prox.exe con PyInstaller (+ instalador Inno Setup si está disponible)
+# y lo publica como paquete descargable en la Release del repositorio.
+#
+# - Push de un tag vX.Y.Z  -> compila, sube artefacto y publica Release.
+# - workflow_dispatch      -> compila y sube artefacto (sin Release, salvo tag).
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión a compilar (ej. 1.2.0). Vacío = la de version_info.txt"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Compilar y publicar
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolver versión
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ github.event.inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($version) -and "${{ github.ref_type }}" -eq "tag") {
+            $version = "${{ github.ref_name }}".Substring(1)
+          }
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            $match = Select-String -Path version_info.txt -Pattern "FileVersion', '([0-9]+\.[0-9]+\.[0-9]+)'"
+            if (-not $match) { throw "No se pudo leer la version de version_info.txt" }
+            $version = $match.Matches[0].Groups[1].Value
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Version invalida '$version'. Formato esperado: MAJOR.MINOR.PATCH"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version resuelta: $version"
+
+      - name: Sincronizar versión en fuentes
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $parts = $version.Split(".")
+          $quad = "$($parts[0]), $($parts[1]), $($parts[2]), 0"
+
+          $vi = Get-Content version_info.txt -Raw
+          $vi = $vi -replace 'filevers=\([^)]*\)', "filevers=($quad)"
+          $vi = $vi -replace 'prodvers=\([^)]*\)', "prodvers=($quad)"
+          $vi = $vi -replace "FileVersion', '[^']*'", "FileVersion', '$version'"
+          $vi = $vi -replace "ProductVersion', '[^']*'", "ProductVersion', '$version'"
+          Set-Content version_info.txt $vi -Encoding utf8 -NoNewline
+
+          $iss = Get-Content installer.iss -Raw
+          $iss = $iss -replace '#define MyAppVersion "[^"]*"', "#define MyAppVersion ""$version"""
+          Set-Content installer.iss $iss -Encoding utf8 -NoNewline
+
+          $init = Get-Content src\proxvirt\__init__.py -Raw
+          $init = $init -replace '__version__ = "[^"]*"', "__version__ = ""$version"""
+          Set-Content src\proxvirt\__init__.py $init -Encoding utf8 -NoNewline
+
+          Write-Host "Fuentes sincronizadas a $version"
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Compilar EXE
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --distpath dist --workpath build Win2Prox.spec
+
+      - name: Comprobar EXE
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\Win2Prox.exe")) { throw "No se genero dist\Win2Prox.exe" }
+          $exe = Get-Item "dist\Win2Prox.exe"
+          Write-Host ("EXE: {0} ({1:N1} MB) version {2}" -f $exe.Name, ($exe.Length / 1MB), $exe.VersionInfo.FileVersion)
+
+      - name: Crear instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+          if (-not $iscc) {
+            Write-Warning "Inno Setup no encontrado en el runner; se publicara solo el EXE."
+            exit 0
+          }
+
+          & $iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fallo con codigo $LASTEXITCODE" }
+          if (-not (Test-Path "Output\Setup-Win2Prox.exe")) { throw "No se genero Output\Setup-Win2Prox.exe" }
+
+      - name: Preparar artefactos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item "dist\Win2Prox.exe" "release\Win2Prox.exe" -Force
+
+          if (Test-Path "Output\Setup-Win2Prox.exe") {
+            Copy-Item "Output\Setup-Win2Prox.exe" "release\Setup-Win2Prox.exe" -Force
+          }
+
+          Get-ChildItem "release\*.exe" | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content "release\SHA256SUMS.txt" -Encoding ascii
+
+          Get-ChildItem release | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Resumen
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          "## Win2Prox v$version" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
+          "| Archivo | Tamano |" >> $env:GITHUB_STEP_SUMMARY
+          "| --- | --- |" >> $env:GITHUB_STEP_SUMMARY
+          Get-ChildItem release\*.exe | ForEach-Object {
+            "| $($_.Name) | {0:N1} MB |" -f ($_.Length / 1MB) >> $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Win2Prox-v${{ steps.version.outputs.version }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publicar Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Win2Prox ${{ steps.version.outputs.version }}
+          tag_name: ${{ github.ref_name }}
+          files: release/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
